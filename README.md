@@ -172,26 +172,26 @@ including decoding, the calibration study and a 512×512 resolution run) is in
   (3×3, 64 channels) are dense. The balance depends on the CPU's SIMD and
   integer dot-product support and on the runtime's kernels; on an embedded
   Cortex-A board it may well differ. The Linux run below shows how much.
-* **On Linux/aarch64 the picture flips.** This run was measured on the
-  *previous* checkpoint (`runs/finetune_lr_v1`, fine-tuned with lr 6.25e-5).
-  It has the same architecture and graph, so latency should carry over, but
-  it was not repeated for the current model. Those ONNX files, the test set,
-  the bench command and onnxruntime 1.32 were run in a Linux arm64 container
-  (a 6-vCPU VM on the same machine;
+* **On Linux/aarch64 the picture flips.** The same ONNX files, test set,
+  bench command and onnxruntime 1.32 were run in a Linux arm64 container (a
+  6-vCPU VM on the same, otherwise idle machine;
   [`results/bench-linux-arm64.json`](results/bench-linux-arm64.json)). mAP
-  was identical to the macOS run of the same files, but FP32 is much slower
-  there and INT8 wins at every thread count:
+  is identical to the macOS run, but INT8 wins at every thread count:
 
-  | Linux aarch64, previous checkpoint | FP32 | INT8 per-channel, min-max | Speedup |
+  | Linux aarch64 | FP32 | INT8 per-channel, min-max | Speedup |
   |---|---|---|---|
-  | 1T p50 / p99 | 8.43 / 13.92 ms | 3.52 / 4.26 ms | 2.4× |
-  | 4T p50 / p99 | 2.98 / 4.03 ms | 1.16 / 1.69 ms | 2.6× |
+  | 1T p50 / p99 | 3.95 / 4.05 ms | 1.15 / 1.19 ms | 3.4× |
+  | 4T p50 / p99 | 1.21 / 1.27 ms | 0.43 / 0.45 ms | 2.8× |
 
-  At 512×512 the dense convolutions take 154 ms in FP32 and 48 ms in INT8,
-  the reverse of macOS. The likely cause is that the macOS onnxruntime build
-  reaches faster FP32 GEMM kernels than the Linux arm64 build; this was not
-  isolated further. The lesson stands either way: benchmark on the target OS
-  and runtime build, not just the target ISA.
+  The profiler isolates why. At 512×512 the INT8 dense convolutions take
+  15.8 ms on Linux and 15.4 ms on macOS: the same kernels, the same speed.
+  The FP32 dense convolutions take 56.3 ms on Linux and 8.2 ms on macOS. So
+  INT8 did not get faster on Linux; the macOS onnxruntime build has much
+  faster FP32 convolution kernels, which makes INT8 look worse there by
+  comparison. Benchmark on the target OS and runtime build, not just the
+  target ISA. (An earlier Linux run, made while the host was busy with
+  training, gave 2.4×/2.6× with FP32 at 8.4 ms; the numbers above are from
+  an idle host.)
 * **FP16 is a storage format on this path.** For this graph, onnxruntime's CPU
   provider inserts casts around the FP16 convolutions and constant-folds the
   weights back to FP32 (visible in the optimized graph): half the file size,
@@ -317,8 +317,7 @@ when `tensorrt` is not importable.
   Cortex-A-class board are likely several times higher, and the INT8 vs FP32
   ratio depends heavily on the CPU's integer dot-product support and the
   runtime build: on the same chip it is 1.6× at 4 threads under macOS and
-  2.6× under Linux/aarch64 in a VM (the latter measured on the previous
-  checkpoint). Neither is a measurement on a real board.
+  2.8× under Linux/aarch64 in a VM. Neither is a measurement on a real board.
 * **Latency is noisy on a shared machine.** Measurements interleave models in
   several rounds and record the load average before and after (see
   `results/bench.json`), but other processes were running.
