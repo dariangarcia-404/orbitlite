@@ -67,7 +67,6 @@ def test_domains_differ():
 
 def test_dataset_roundtrip(tmp_path):
     ds = generate("source", 24, seed=9, workers=2)
-    assert any(len(b) == 0 for b in ds.boxes) or True  # empty images are allowed
     save(ds, tmp_path / "d.npz")
     ds2 = load(tmp_path / "d.npz")
     assert np.array_equal(ds.images, ds2.images)

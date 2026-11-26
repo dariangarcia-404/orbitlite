@@ -86,6 +86,5 @@ def test_augment_keeps_padding_and_range():
     x2, t2 = augment(x, t, torch.Generator().manual_seed(0))
     assert x2.min() >= 0 and x2.max() <= 1
     assert torch.equal(t2[2], t[2])  # padding rows untouched
-    assert torch.all(t2[..., 2] > t2[..., 0]) or True
     valid = t2[..., 4] >= 0
     assert torch.all((t2[valid][:, 2] > t2[valid][:, 0]) & (t2[valid][:, 3] > t2[valid][:, 1]))
