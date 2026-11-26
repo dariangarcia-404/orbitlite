@@ -122,6 +122,7 @@ def fuse_for_inference(model: OrbitNet) -> OrbitNet:
             if isinstance(child, ConvBNReLU):
                 conv, bn = child[0], child[1]
                 fused = torch.nn.utils.fusion.fuse_conv_bn_eval(conv, bn)
+                fused.bias.requires_grad_(True)  # trainable after folding (QAT fine-tunes it)
                 rest = list(child)[2:]
                 setattr(mod, name, nn.Sequential(fused, *rest))
             else:

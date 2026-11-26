@@ -54,6 +54,8 @@ def cmd_train(a: argparse.Namespace) -> None:
     init = load_checkpoint(a.init) if a.init else None
     print(f"training on {a.train}: {len(ds)} images, {ds.num_objects()} objects")
     model, info = train(ds, cfg, init=init)
+    info["n_train_images"] = len(ds)
+    info["train_path"] = a.train
     for path in a.eval or []:
         r = evaluate_model(model, load(path), a.device, full=True)
         info.setdefault("eval", {})[Path(path).stem] = r
@@ -72,11 +74,16 @@ def _parse_lr(items: list[str] | None, many: bool) -> dict:
 
 
 def cmd_experiment(a: argparse.Namespace) -> None:
-    from .experiment import DEFAULT_LR, ExperimentConfig, run
+    from .experiment import DEFAULT_LR, ExperimentConfig, run, select_lr
 
+    lr = dict(DEFAULT_LR)
+    if a.pilot and Path(a.pilot).exists() and not a.lr_grid:
+        lr.update(select_lr(a.pilot))
+        print(f"learning rates selected on the validation split ({a.pilot}): {lr}")
+    lr.update(_parse_lr(a.lr, False))
     cfg = ExperimentConfig(pool=a.pool, test=a.test, synthetic=a.synthetic, pretrained=a.pretrained, out=a.out,
                            arms=tuple(a.arms), fractions=tuple(a.fractions), seeds=tuple(a.seeds),
-                           steps=a.steps, lr={**DEFAULT_LR, **_parse_lr(a.lr, False)}, holdout=a.holdout,
+                           steps=a.steps, lr=lr, holdout=a.holdout,
                            jobs=a.jobs, device=a.device, save_dir=a.save_dir)
     out = run(cfg, lr_grid=_parse_lr(a.lr_grid, True) or None)
     for row in out["summary"]:
@@ -140,7 +147,10 @@ def cmd_bench(a: argparse.Namespace) -> None:
 
     test = load(a.test)
     models_dir = Path(a.models)
-    order = ["fp32", "fp16", *RECIPES_BY_NAME]
+    order = ["fp32", "fp16", *RECIPES_BY_NAME, "int8_pc_minmax_ftctrl", "int8_pc_minmax_qat"]
+    recipes = {k: v.__dict__ for k, v in RECIPES_BY_NAME.items()}
+    for jp in (models_dir / "qat").glob("*.json"):
+        recipes[jp.stem] = json.loads(jp.read_text())
     paths = sorted(models_dir.glob("*.onnx"), key=lambda p: order.index(p.stem) if p.stem in order else 99)
     out = {"machine": machine_info(), "test_set": a.test, "n_test_images": len(test),
            "latency_protocol": {"iters": a.iters, "rounds": a.rounds, "threads": a.threads}, "models": []}
@@ -151,7 +161,7 @@ def cmd_bench(a: argparse.Namespace) -> None:
     for p in paths:
         acc = accuracy(p, test)
         row = {"name": p.stem, "size_kb": file_size_kb(p), **acc,
-               "recipe": RECIPES_BY_NAME[p.stem].__dict__ if p.stem in RECIPES_BY_NAME else None,
+               "recipe": recipes.get(p.stem),
                "latency": [lat[(str(p), t)] for t in a.threads]}
         out["models"].append(row)
         ls = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.3f}ms p99={d['p99_ms']:.3f}ms" for d in row["latency"])
@@ -182,6 +192,39 @@ def cmd_bench(a: argparse.Namespace) -> None:
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(out, indent=2))
     print(f"wrote {a.out}")
+
+
+def cmd_qat(a: argparse.Namespace) -> None:
+    import numpy as np
+
+    from .data import load
+    from .export import export_onnx
+    from .model import fuse_for_inference
+    from .qat import prepare_qat, strip_qat
+    from .quantize import RECIPES_BY_NAME, QuantRecipe, quantize_int8
+    from .train import TrainConfig, load_checkpoint, train
+
+    ds, calib = load(a.train), load(a.calib)
+    replay = load(a.replay) if a.replay else None
+    cal_imgs = calib.images[np.random.default_rng(0).permutation(len(calib))[: a.n_calib]]
+    base = RECIPES_BY_NAME["int8_pc_minmax"]
+    out_dir = Path(a.out_dir)
+    variants = [("qat", True)] + ([("ftctrl", False)] if a.control else [])
+    for tag, fake_quant in variants:
+        model = load_checkpoint(a.ckpt)
+        model = prepare_qat(model) if fake_quant else fuse_for_inference(model)
+        cfg = TrainConfig(steps=a.steps, lr=a.lr, warmup=50, seed=0, device=a.device, log_every=max(1, a.steps // 5))
+        print(f"[{tag}] fine-tuning {a.steps} steps ({'with' if fake_quant else 'without'} fake quantisation)")
+        model, _ = train(ds, cfg, init=model, replay=replay)
+        model = strip_qat(model) if fake_quant else model.cpu().eval()
+        fp = export_onnx(model, out_dir / "qat" / f"fp32_{tag}.onnx")
+        r = QuantRecipe(**{**base.__dict__, "name": f"int8_pc_minmax_{tag}",
+                           "description": ("per-channel, min/max, after QAT fine-tuning" if fake_quant else
+                                           "per-channel, min/max, after the same fine-tuning without fake quant "
+                                           "(control)")})
+        quantize_int8(fp, out_dir / f"{r.name}.onnx", cal_imgs, r)
+        (out_dir / "qat" / f"{r.name}.json").write_text(json.dumps(r.__dict__))
+        print(f"wrote {out_dir / f'{r.name}.onnx'}")
 
 
 def cmd_report(a: argparse.Namespace) -> None:
@@ -239,6 +282,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     e.add_argument("--steps", type=int, default=3000)
     e.add_argument("--lr", nargs="*", help="per-arm learning rate, e.g. scratch=2e-3")
+    e.add_argument("--pilot", default="results/pilot.json",
+                   help="pick each arm's lr from this pilot run if it exists (overridden by --lr)")
     e.add_argument("--lr-grid", nargs="*", help="pilot mode: arm=lr1,lr2 ... runs every value")
     e.add_argument("--holdout", type=int, default=0,
                    help="evaluate on the last N pool images (validation) instead of the test set")
@@ -272,6 +317,19 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--rounds", type=int, default=3, help="interleaved measurement rounds")
     b.add_argument("--out", default="results/bench.json")
     b.set_defaults(func=cmd_bench)
+
+    qa = sub.add_parser("qat", help="quantisation-aware fine-tuning, then INT8 export")
+    qa.add_argument("--ckpt", default="runs/finetune/synthetic_mixed_f1_s0.pt")
+    qa.add_argument("--train", default="data/target_pool.npz")
+    qa.add_argument("--replay", default="data/source_train.npz", help="mix in synthetic data ('' to disable)")
+    qa.add_argument("--calib", default="data/target_pool.npz")
+    qa.add_argument("--n-calib", type=int, default=256)
+    qa.add_argument("--steps", type=int, default=1000)
+    qa.add_argument("--lr", type=float, default=1e-4)
+    qa.add_argument("--control", action="store_true", help="also run the no-fake-quant control")
+    qa.add_argument("--out-dir", default="runs/onnx")
+    qa.add_argument("--device", default="auto")
+    qa.set_defaults(func=cmd_qat)
 
     r = sub.add_parser("report", help="write results/report.md and charts")
     r.add_argument("--results", default="results")

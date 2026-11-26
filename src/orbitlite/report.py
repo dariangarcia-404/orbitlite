@@ -45,7 +45,7 @@ def _load(path: Path) -> dict | None:
 # --------------------------------------------------------------------------- #
 
 
-def chart_data_efficiency(de: dict, out: Path) -> None:
+def chart_data_efficiency(de: dict, out: Path, oracle: dict | None = None) -> None:
     fig, ax = plt.subplots(figsize=(7.2, 4.4), dpi=150)
     _style(ax)
     for arm in ARMS:
@@ -63,7 +63,12 @@ def chart_data_efficiency(de: dict, out: Path) -> None:
     zero = de["synthetic_only"]["map50"]
     ax.axhline(zero, color=GREY, linestyle="--", linewidth=1.2)
     ax.annotate(f"synthetic only, 0 target labels: {zero:.2f}", (ax.get_xlim()[0], zero),
-                xytext=(4, 4), textcoords="offset points", fontsize=8.5, color=INK2)
+                xytext=(4, -12), textcoords="offset points", fontsize=8.5, color=INK2)
+    if oracle:
+        o = oracle["map50"]
+        ax.axhline(o, color=INK2, linestyle=":", linewidth=1.2)
+        ax.annotate(f"reference: {oracle['n_images']:,} labelled target images, from scratch: {o:.2f}",
+                    (ax.get_xlim()[0], o), xytext=(4, 4), textcoords="offset points", fontsize=8.5, color=INK2)
     ax.set_xscale("log")
     xt = [r["n_images"] for r in de["summary"] if r["arm"] == "scratch"]
     ax.set_xticks(xt)
@@ -71,7 +76,7 @@ def chart_data_efficiency(de: dict, out: Path) -> None:
     ax.minorticks_off()
     ax.set_xlabel("Labelled target-domain training images (log scale)", color=INK2)
     ax.set_ylabel("mAP@0.5 on held-out target test set", color=INK2)
-    top = max(r["map50_mean"] + r["map50_std"] for r in de["summary"])
+    top = max([r["map50_mean"] + r["map50_std"] for r in de["summary"]] + [oracle["map50"] if oracle else 0])
     ax.set_ylim(0, min(1.0, top * 1.15 + 0.05))
     n_seeds = de["summary"][0]["n_seeds"]
     ax.set_title(f"Data efficiency (mean ± std over {n_seeds} seeds)", color=INK, fontsize=11, loc="left")
@@ -193,10 +198,23 @@ def build_report(results: Path, data_dir: Path, runs: Path) -> Path:
             lines.append(f"| {k} | {v['map50']:.3f} | {v['map50_95']:.3f} | {_fmt_ap(v['ap50'])} |")
         lines.append("")
 
+    # reference model trained on many labelled target images -------------------
+    orc = _load(runs / "oracle.json")
+    if orc:
+        n = orc["n_train_images"]
+        (results / "oracle.json").write_text(json.dumps(
+            {"n_images": n, "steps": orc["config"]["steps"], **orc["eval"]["target_test"]}, indent=2))
+    oracle = _load(results / "oracle.json")
+    if oracle:
+        lines += [f"Reference upper bound: the same architecture trained from scratch on {oracle['n_images']:,} "
+                  f"labelled target-domain images ({oracle['steps']} steps) reaches mAP@0.5 "
+                  f"{oracle['map50']:.3f} (mAP@0.5:0.95 {oracle['map50_95']:.3f}, per class "
+                  f"{_fmt_ap(oracle['ap50'])}) on the target test set.", ""]
+
     # data efficiency ----------------------------------------------------------
     de = _load(results / "data_efficiency.json")
     if de:
-        chart_data_efficiency(de, results / "data_efficiency.png")
+        chart_data_efficiency(de, results / "data_efficiency.png", oracle)
         cfg = de["config"]
         arms = [a for a in ARMS if any(r["arm"] == a for r in de["summary"])]
         lrs = ", ".join(f"{a} {cfg['lr'][a]:g}" for a in arms)
@@ -274,9 +292,22 @@ def build_report(results: Path, data_dir: Path, runs: Path) -> Path:
                 lines.append(f"| {dom} domain | " + " | ".join(f"{r['map50']:.3f}" for r in rows) + " |")
             lines += ["", f"(FP32 reference: {base['map50']:.3f} mAP@0.5.)", ""]
 
-    qat = _load(results / "qat.json")
-    if qat:
-        lines += ["### Quantisation-aware fine-tuning", "", qat.get("summary_md", ""), ""]
+    pilot = _load(results / "pilot.json")
+    if pilot:
+        lines += ["## Appendix: learning-rate selection", "",
+                  f"Validation split: the last {pilot['config']['holdout']} images of the target pool (fixed "
+                  "permutation); training subsets are drawn from the rest. One seed. The learning rate with the "
+                  "best mean validation mAP@0.5 over both sizes was used for the data-efficiency runs.", "",
+                  "| Arm | lr | " + " | ".join(f"val mAP@0.5, n={n}" for n in sorted({r['n_images'] for r in
+                                                                                     pilot['summary']})) + " |",
+                  "|---|---|---|---|"]
+        rows: dict = {}
+        for r in pilot["summary"]:
+            rows.setdefault((r["arm"], r["lr"]), {})[r["n_images"]] = r["map50_mean"]
+        for arm, lr in sorted(rows, key=lambda k: (ARMS.index(k[0]), k[1])):
+            vals = rows[(arm, lr)]
+            lines.append(f"| {arm} | {lr:g} | " + " | ".join(f"{vals[n]:.3f}" for n in sorted(vals)) + " |")
+        lines.append("")
 
     # images -----------------------------------------------------------------------
     chart_samples(data_dir, results / "samples.png")

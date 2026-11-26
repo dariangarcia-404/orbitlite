@@ -5,9 +5,9 @@ PY      ?= python
 RUN     := PYTHONUNBUFFERED=1 PYTHONPATH=src $(PY) -m orbitlite
 JOBS    ?= 3
 
-.PHONY: all data pretrain oracle pilot experiment export quantize bench report test lint quick clean
+.PHONY: all data pretrain oracle pilot experiment export quantize qat bench report test lint quick clean
 
-all: data pretrain oracle experiment export quantize bench report
+all: data pretrain oracle pilot experiment export quantize qat bench report
 
 data:
 	$(RUN) generate --profile full --out-dir data
@@ -24,8 +24,8 @@ oracle:
 # learning-rate selection on a validation split of the target pool (never the test set)
 pilot:
 	$(RUN) experiment --holdout 500 --fractions 0.05 1.0 --seeds 0 --jobs $(JOBS) \
-		--lr-grid scratch=1e-3,2e-3,4e-3 synthetic_finetune=2.5e-4,5e-4,1e-3,2e-3 \
-		synthetic_mixed=2.5e-4,5e-4,1e-3,2e-3 --out results/pilot.json
+		--lr-grid scratch=1e-3,2e-3,4e-3,8e-3,1.6e-2 synthetic_finetune=6.25e-5,1.25e-4,2.5e-4,5e-4,1e-3,2e-3 \
+		synthetic_mixed=6.25e-5,1.25e-4,2.5e-4,5e-4,1e-3,2e-3 --out results/pilot.json
 
 experiment:
 	$(RUN) experiment --jobs $(JOBS)
@@ -35,6 +35,9 @@ export:
 
 quantize:
 	$(RUN) quantize --onnx runs/onnx/fp32.onnx --calib data/target_pool.npz --study
+
+qat:
+	$(RUN) qat --ckpt runs/finetune/synthetic_mixed_f1_s0.pt --steps 1000 --control
 
 bench:
 	$(RUN) bench --models runs/onnx --test data/target_test.npz --threads 1 4
@@ -59,6 +62,9 @@ quick:
 	$(RUN) export --ckpt quick/runs/finetune/synthetic_mixed_f1_s0.pt --out quick/runs/onnx/fp32.onnx
 	$(RUN) quantize --onnx quick/runs/onnx/fp32.onnx --calib quick/data/target_pool.npz \
 		--out-dir quick/runs/onnx --n-calib 32
+	$(RUN) qat --ckpt quick/runs/finetune/synthetic_mixed_f1_s0.pt --train quick/data/target_pool.npz \
+		--replay quick/data/source_train.npz --calib quick/data/target_pool.npz --n-calib 32 --steps 20 \
+		--out-dir quick/runs/onnx --control
 	$(RUN) bench --models quick/runs/onnx --test quick/data/target_test.npz --iters 60 --rounds 2 \
 		--out quick/results/bench.json
 	$(RUN) report --results quick/results --data-dir quick/data --runs quick/runs

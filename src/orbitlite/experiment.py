@@ -115,6 +115,21 @@ def run(cfg: ExperimentConfig, log=print, lr_grid: dict | None = None) -> dict:
     return out
 
 
+def select_lr(pilot_path: str | Path) -> dict[str, float]:
+    """Best learning rate per arm from a pilot run: highest mean validation mAP@0.5
+    averaged over the labelled-set sizes in the pilot."""
+    rows = json.loads(Path(pilot_path).read_text())["summary"]
+    score: dict[tuple[str, float], list[float]] = {}
+    for r in rows:
+        score.setdefault((r["arm"], r["lr"]), []).append(r["map50_mean"])
+    best: dict[str, tuple[float, float]] = {}
+    for (arm, lr), v in score.items():
+        m = float(np.mean(v))
+        if arm not in best or m > best[arm][1]:
+            best[arm] = (lr, m)
+    return {arm: lr for arm, (lr, _) in best.items()}
+
+
 def summarize(results: list[dict]) -> list[dict]:
     rows = []
     keys = sorted({(r["arm"], r["lr"], r["fraction"]) for r in results},

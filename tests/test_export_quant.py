@@ -58,3 +58,24 @@ def test_tile_images():
     t = tile_images(imgs, 2)
     assert t.shape == (1, 4, 4)
     assert np.array_equal(t[0, :2, :2], imgs[0]) and np.array_equal(t[0, 2:, 2:], imgs[3])
+
+
+def test_qat_wrappers_roundtrip(model):
+    import torch
+
+    from orbitlite.qat import FakeQuantConv, prepare_qat, strip_qat
+
+    q = prepare_qat(model).train()
+    assert any(isinstance(m, FakeQuantConv) for m in q.modules())
+    x = torch.rand(2, 1, 64, 64)
+    out = q(x)
+    sum(o.sum() for o in out).backward()  # STE lets gradients through
+    assert all(p.grad is not None for p in q.parameters())
+    q.eval()
+    with torch.no_grad():
+        fq = q(x)
+        plain = strip_qat(q)(x)
+    assert not any(isinstance(m, FakeQuantConv) for m in strip_qat(q).modules())
+    # fake-quantised and float outputs differ, but only by quantisation noise
+    for a, b in zip(fq, plain):
+        assert 0 < (a - b).abs().max() < 0.5 * b.abs().max() + 1
