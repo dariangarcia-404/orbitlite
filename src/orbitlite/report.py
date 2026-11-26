@@ -339,7 +339,14 @@ def build_report(results: Path, data_dir: Path, runs: Path) -> Path:
             "## 3. Export, quantisation and CPU latency",
             "",
             f"Machine: {mi.get('cpu', mi['machine'])}, {mi['platform']}, onnxruntime "
-            f"{mi['onnxruntime']} (CPU execution provider). Batch 1, "
+            f"{mi['onnxruntime']} (CPU execution provider)"
+            + (
+                f"; load average (1/5/15 min) {'/'.join(f'{x:g}' for x in mi['load_avg_1_5_15'])} before and "
+                f"{'/'.join(f'{x:g}' for x in mi['load_avg_after'])} after the benchmark"
+                if mi.get("load_avg_1_5_15") and mi.get("load_avg_after")
+                else ""
+            )
+            + ". Batch 1, "
             f"{base['latency'][0]['iters']} timed runs after warm-up, input "
             f"1x1x128x128, accuracy on {bench['n_test_images']} target-test images. "
             "Latency is `session.run` only; `e2e` adds numpy peak-picking/decoding. "
