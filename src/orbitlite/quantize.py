@@ -51,6 +51,7 @@ class QuantRecipe:
     method: str = "minmax"  # minmax | percentile | entropy
     percentile: float = 99.999
     exclude_heads: bool = False  # keep the final 1x1 conv of each head + sigmoid in float
+    activations: str = "uint8"  # uint8 (asymmetric, onnxruntime's U8S8 path) | int8 (symmetric, S8S8)
     description: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -64,6 +65,8 @@ RECIPES = [
                 description="per-channel weights, 99.999th-percentile calibration"),
     QuantRecipe("int8_pc_entropy", per_channel=True, method="entropy",
                 description="per-channel weights, entropy (KL) calibration"),
+    QuantRecipe("int8_pc_minmax_s8s8", per_channel=True, method="minmax", activations="int8",
+                description="per-channel, min/max, symmetric INT8 activations (S8S8 kernels)"),
     QuantRecipe("int8_pc_minmax_fphead", per_channel=True, method="minmax", exclude_heads=True,
                 description="per-channel, min/max, output convs + sigmoid left in FP32"),
 ]
@@ -106,7 +109,8 @@ def quantize_int8(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     pre = out_path.with_name(out_path.stem + ".pre.onnx")
     preprocess(fp32_path, pre)
-    extra = {"ActivationSymmetric": False, "WeightSymmetric": True}
+    signed = recipe.activations == "int8"
+    extra = {"ActivationSymmetric": signed, "WeightSymmetric": True}
     if recipe.method == "percentile":
         extra["CalibPercentile"] = recipe.percentile
     extra.update(recipe.extra)
@@ -118,7 +122,7 @@ def quantize_int8(
         ImageReader(calib_images),
         quant_format=QuantFormat.QDQ,
         per_channel=recipe.per_channel,
-        activation_type=QuantType.QUInt8,
+        activation_type=QuantType.QInt8 if signed else QuantType.QUInt8,
         weight_type=QuantType.QInt8,
         calibrate_method=_METHODS[recipe.method],
         nodes_to_exclude=excluded,
@@ -140,3 +144,33 @@ def convert_fp16(fp32_path: str | Path, out_path: str | Path) -> Path:
 
 def recipe_dict(recipe: QuantRecipe) -> dict:
     return asdict(recipe)
+
+
+def weight_range_stats(fp32_path: str | Path) -> dict:
+    """How unevenly are weight ranges spread across output channels?
+
+    For every Conv weight, compares each output channel's max |w| with the
+    layer max. Under one per-tensor INT8 scale a channel whose range is 1/16 of
+    the layer's gets at most ~8 of the 255 levels.
+    """
+    from onnx import numpy_helper
+
+    m = onnx.load(str(fp32_path))
+    inits = {i.name: numpy_helper.to_array(i) for i in m.graph.initializer}
+    ratios, small, total, layers = [], 0, 0, []
+    for n in m.graph.node:
+        if n.op_type != "Conv" or n.input[1] not in inits:
+            continue
+        w = inits[n.input[1]]
+        ch = np.abs(w.reshape(w.shape[0], -1)).max(1)
+        rel = ch / ch.max()
+        ratios.append(float(ch.max() / max(ch.min(), 1e-12)))
+        small += int((rel < 1 / 16).sum())
+        total += len(ch)
+        group = next((a.i for a in n.attribute if a.name == "group"), 1)
+        layers.append({"name": n.name, "depthwise": group > 1, "channels": len(ch),
+                       "max_over_min": ratios[-1], "frac_below_1_16": float((rel < 1 / 16).mean())})
+    dw = [lay["max_over_min"] for lay in layers if lay["depthwise"]]
+    return {"n_conv": len(layers), "median_max_over_min": float(np.median(ratios)),
+            "median_max_over_min_depthwise": float(np.median(dw)) if dw else None,
+            "frac_channels_below_1_16": small / max(total, 1), "layers": layers}

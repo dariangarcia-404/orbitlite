@@ -260,19 +260,46 @@ def build_report(results: Path, data_dir: Path, runs: Path) -> Path:
                   f"1x1x128x128, accuracy on {bench['n_test_images']} target-test images. "
                   "Latency is `session.run` only; `e2e` adds numpy peak-picking/decoding.", "",
                   "![quantization](quantization.png)", "",
-                  "| Model | Size (KB) | mAP@0.5 | Δ vs FP32 | mAP@0.5:0.95 | "
+                  "| Model | Size (KB) | mAP@0.5 | Δ vs FP32 | AP@0.5 sat / deb / rb | mAP@0.5:0.95 | "
                   + " | ".join(f"{t}T p50 / p99 (ms)" for t in threads) + " | 1T e2e p50 (ms) |",
-                  "|---|---|---|---|---|" + "---|" * len(threads) + "---|"]
+                  "|---|---|---|---|---|---|" + "---|" * len(threads) + "---|"]
         for m in bench["models"]:
             lat = " | ".join(f"{d['p50_ms']:.3f} / {d['p99_ms']:.3f}" for d in m["latency"])
             lines.append(f"| {m['name']} | {m['size_kb']:.0f} | {m['map50']:.3f} | "
-                         f"{m['map50'] - base['map50']:+.3f} | {m['map50_95']:.3f} | {lat} | "
+                         f"{m['map50'] - base['map50']:+.3f} | {_fmt_ap(m['ap50'])} | {m['map50_95']:.3f} | {lat} | "
                          f"{m['latency'][0]['e2e_p50_ms']:.3f} |")
+        wr = bench.get("weight_ranges")
+        if wr:
+            lines += ["", f"Weight ranges of the BN-folded FP32 model: across its {wr['n_conv']} convolutions the "
+                      f"median ratio of largest to smallest per-output-channel max|w| is "
+                      f"{wr['median_max_over_min']:.1f} (depthwise layers: "
+                      f"{wr['median_max_over_min_depthwise']:.1f}); "
+                      f"{wr['frac_channels_below_1_16']:.1%} of all output channels have a range below 1/16 of "
+                      "their layer's maximum, i.e. would get at most ~8 of the 255 INT8 levels under a single "
+                      "per-tensor scale."]
         lines += ["", "Recipes:", ""]
         for m in bench["models"]:
             if m.get("recipe"):
                 lines.append(f"* `{m['name']}`: {m['recipe']['description']}")
         lines.append("")
+        if bench.get("qat_float"):
+            byname = {m["name"]: m for m in bench["models"]}
+            lines += ["### Quantisation-aware fine-tuning", "",
+                      "Both rows start from the deployed FP32 model and fine-tune it for the same number of steps on "
+                      "the same data; only the QAT row uses fake quantisation. Comparing each INT8 model with its own "
+                      "float weights isolates the quantisation loss from the effect of the extra fine-tuning.", "",
+                      "| Fine-tuning | FP32 mAP@0.5 | INT8 mAP@0.5 | INT8 − FP32 |", "|---|---|---|---|",
+                      f"| none (PTQ of the deployed model) | {base['map50']:.3f} | "
+                      f"{byname['int8_pc_minmax']['map50']:.3f} | "
+                      f"{byname['int8_pc_minmax']['map50'] - base['map50']:+.3f} |"]
+            for q in bench["qat_float"]:
+                tag = q["name"].split("_", 1)[1]
+                m = byname.get(f"int8_pc_minmax_{tag}")
+                if m:
+                    label = {"qat": "with fake quantisation (QAT)", "ftctrl": "without fake quantisation (control)"}
+                    lines.append(f"| {label.get(tag, tag)} | {q['map50']:.3f} | {m['map50']:.3f} | "
+                                 f"{m['map50'] - q['map50']:+.3f} |")
+            lines.append("")
         if bench.get("scaling"):
             lines += ["### Latency vs. input resolution", "",
                       "Same weights, exported at a larger input (frames tiled from test images). "

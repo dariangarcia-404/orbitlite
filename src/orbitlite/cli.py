@@ -155,6 +155,10 @@ def cmd_bench(a: argparse.Namespace) -> None:
     out = {"machine": machine_info(), "test_set": a.test, "n_test_images": len(test),
            "latency_protocol": {"iters": a.iters, "rounds": a.rounds, "threads": a.threads}, "models": []}
     print(f"machine: {out['machine']}")
+    from .quantize import weight_range_stats
+
+    if (models_dir / "fp32.onnx").exists():
+        out["weight_ranges"] = weight_range_stats(models_dir / "fp32.onnx")
     t0 = time.time()
     lat = latency_interleaved(paths, test.images, a.threads, a.iters, a.rounds)
     print(f"latency measured in {time.time() - t0:.0f}s")
@@ -180,6 +184,10 @@ def cmd_bench(a: argparse.Namespace) -> None:
             out["scaling"].append(row)
             ls = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.2f}ms" for d in row["latency"])
             print(f"scaling {p.stem:22s} {ls}")
+    for p in sorted((models_dir / "qat").glob("fp32_*.onnx")):
+        acc = accuracy(p, test)
+        out.setdefault("qat_float", []).append({"name": p.stem, **acc})
+        print(f"float reference {p.stem:16s} mAP50={acc['map50']:.4f}")
     study = sorted((models_dir / "calib_study").glob("*.onnx"))
     if study:
         out["calib_study"] = []
