@@ -38,8 +38,12 @@ class Dataset:
 
     def subset(self, idx: np.ndarray | list[int]) -> Dataset:
         idx = np.asarray(idx, dtype=np.int64)
-        return Dataset(self.images[idx], [self.boxes[i] for i in idx],
-                       [self.labels[i] for i in idx], dict(self.meta, subset=len(idx)))
+        return Dataset(
+            self.images[idx],
+            [self.boxes[i] for i in idx],
+            [self.labels[i] for i in idx],
+            dict(self.meta, subset=len(idx)),
+        )
 
     def num_objects(self) -> int:
         return int(sum(len(b) for b in self.boxes))
@@ -75,8 +79,7 @@ def generate(
             for r in ex.map(_render_chunk, jobs):
                 results.extend(r)
     images = np.stack([r[0] for r in results])
-    meta = {"domain": cfg.to_dict(), "seed": seed, "n": n, "classes": list(CLASSES),
-            "version": __version__}
+    meta = {"domain": cfg.to_dict(), "seed": seed, "n": n, "classes": list(CLASSES), "version": __version__}
     return Dataset(images, [r[1] for r in results], [r[2] for r in results], meta)
 
 

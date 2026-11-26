@@ -62,9 +62,14 @@ def main(onnx_path: str, out: str, int8: bool) -> int:
         if i >= 100:
             times.append(start.elapsed_time(end))
     times.sort()
-    res = {"onnx": onnx_path, "int8": int8, "device": torch.cuda.get_device_name(),
-           "p50_ms": times[len(times) // 2], "p99_ms": times[int(len(times) * 0.99)],
-           "tensorrt": trt.__version__}
+    res = {
+        "onnx": onnx_path,
+        "int8": int8,
+        "device": torch.cuda.get_device_name(),
+        "p50_ms": times[len(times) // 2],
+        "p99_ms": times[int(len(times) * 0.99)],
+        "tensorrt": trt.__version__,
+    }
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(res, indent=2))
     print(json.dumps(res, indent=2))

@@ -152,9 +152,7 @@ def _logu(rng: np.random.Generator, lo_hi: tuple[float, float]) -> float:
     return float(math.exp(rng.uniform(math.log(lo_hi[0]), math.log(lo_hi[1]))))
 
 
-def fractal_noise(
-    rng: np.random.Generator, shape: tuple[int, int], base_cells: int, octaves: int
-) -> np.ndarray:
+def fractal_noise(rng: np.random.Generator, shape: tuple[int, int], base_cells: int, octaves: int) -> np.ndarray:
     """Value-noise fBm in roughly [0, 1], built from bicubically upsampled grids."""
     h, w = shape
     out = np.zeros(shape, np.float32)
@@ -210,8 +208,7 @@ def motion_kernel(length: float, angle: float) -> np.ndarray:
         x, y = r + t * math.cos(angle), r + t * math.sin(angle)
         x0, y0 = math.floor(x), math.floor(y)
         fx, fy = x - x0, y - y0
-        for dx, dy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)),
-                            (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        for dx, dy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
             if 0 <= y0 + dy < k.shape[0] and 0 <= x0 + dx < k.shape[1]:
                 k[y0 + dy, x0 + dx] += wgt
     return k / k.sum()
@@ -236,8 +233,7 @@ class Part:
 
 
 def _rect(cx: float, cy: float, w: float, h: float) -> list[tuple[float, float]]:
-    return [(cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2),
-            (cx + w / 2, cy + h / 2), (cx - w / 2, cy + h / 2)]
+    return [(cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2), (cx + w / 2, cy + h / 2), (cx - w / 2, cy + h / 2)]
 
 
 def _ellipse(cx: float, cy: float, rx: float, ry: float, n: int = 24) -> list[tuple[float, float]]:
@@ -260,11 +256,18 @@ def make_satellite(rng: np.random.Generator, s: float, cfg: DomainConfig) -> lis
     # side face to fake a 3-D box
     side = rng.choice([-1, 1])
     side_h = bus_h * rng.uniform(0.15, 0.35)
-    parts.append(Part(_rect(0, side * (bus_h / 2 + side_h / 2), bus_w, side_h),
-                      bus_alb * 0.9, normal=_unit((0, side * 0.8, 0.6)), texture=bus_tex))
+    parts.append(
+        Part(
+            _rect(0, side * (bus_h / 2 + side_h / 2), bus_w, side_h),
+            bus_alb * 0.9,
+            normal=_unit((0, side * 0.8, 0.6)),
+            texture=bus_tex,
+        )
+    )
     tilt_bus = rng.normal(0, 0.25, 2)
-    parts.append(Part(_rect(0, 0, bus_w, bus_h), bus_alb,
-                      normal=_unit((tilt_bus[0], tilt_bus[1], 1.0)), texture=bus_tex))
+    parts.append(
+        Part(_rect(0, 0, bus_w, bus_h), bus_alb, normal=_unit((tilt_bus[0], tilt_bus[1], 1.0)), texture=bus_tex)
+    )
     if wings:
         boom = s * rng.uniform(0.02, 0.08)
         span = (s - bus_w) / 2 - boom
@@ -277,11 +280,19 @@ def make_satellite(rng: np.random.Generator, s: float, cfg: DomainConfig) -> lis
         sides = [-1, 1] if wings == 2 else [int(rng.choice([-1, 1]))]
         for sd in sides:
             cx = sd * (bus_w / 2 + boom + span / 2)
-            parts.append(Part(_rect(sd * (bus_w / 2 + boom / 2), 0, boom * 1.2, max(0.6, s * 0.015)),
-                              0.5, normal=(0, 0, 1)))
-            parts.append(Part(_rect(cx, 0, span, pw), p_alb, normal=normal,
-                              texture="grid" if cfg.panel_grid else None, specular=spec,
-                              params={"cells": int(rng.integers(3, 7))}))
+            parts.append(
+                Part(_rect(sd * (bus_w / 2 + boom / 2), 0, boom * 1.2, max(0.6, s * 0.015)), 0.5, normal=(0, 0, 1))
+            )
+            parts.append(
+                Part(
+                    _rect(cx, 0, span, pw),
+                    p_alb,
+                    normal=normal,
+                    texture="grid" if cfg.panel_grid else None,
+                    specular=spec,
+                    params={"cells": int(rng.integers(3, 7))},
+                )
+            )
     # antennas
     if rng.random() < 0.5:
         sd = rng.choice([-1, 1])
@@ -290,8 +301,9 @@ def make_satellite(rng: np.random.Generator, s: float, cfg: DomainConfig) -> lis
         mast = s * rng.uniform(0.03, 0.08)
         y0 = sd * (bus_h / 2 + mast)
         parts.append(Part(_rect(0, sd * (bus_h / 2 + mast / 2), max(0.5, s * 0.015), mast), 0.5))
-        parts.append(Part(_ellipse(0, y0 + sd * r * fore, r, r * fore), _u(rng, (0.5, 0.95)),
-                          normal=_unit((0, sd * 0.5, 1.0))))
+        parts.append(
+            Part(_ellipse(0, y0 + sd * r * fore, r, r * fore), _u(rng, (0.5, 0.95)), normal=_unit((0, sd * 0.5, 1.0)))
+        )
     for _ in range(int(rng.integers(0, 3))):
         ang = rng.uniform(0, 2 * np.pi)
         ln = s * rng.uniform(0.1, 0.3)
@@ -300,8 +312,7 @@ def make_satellite(rng: np.random.Generator, s: float, cfg: DomainConfig) -> lis
         th = max(0.4, s * 0.01)
         ex, ey = cx + ln * math.cos(ang), cy + ln * math.sin(ang)
         nx, ny = -math.sin(ang) * th / 2, math.cos(ang) * th / 2
-        parts.append(Part([(cx + nx, cy + ny), (ex + nx, ey + ny), (ex - nx, ey - ny),
-                           (cx - nx, cy - ny)], 0.6))
+        parts.append(Part([(cx + nx, cy + ny), (ex + nx, ey + ny), (ex - nx, ey - ny), (cx - nx, cy - ny)], 0.6))
     return parts
 
 
@@ -316,14 +327,29 @@ def make_rocket_body(rng: np.random.Generator, s: float, cfg: DomainConfig) -> l
     bands = [float(b) for b in rng.uniform(x0, x1, int(rng.integers(0, 3)))]
     cyl = {"radius": D / 2, "bands": bands, "band_w": L * 0.03}
     parts = [
-        Part([(x0, -D * 0.3), (x0, D * 0.3), (-L / 2, D * 0.42), (-L / 2, -D * 0.42)],
-             alb * 0.45, shading="cylinder", params={"radius": D * 0.42, "bands": []}),
-        Part(_rect((x0 + x1) / 2, 0, x1 - x0, D), alb, shading="cylinder", params=cyl,
-             texture="mli" if cfg.mli_texture and rng.random() < 0.3 else None),
+        Part(
+            [(x0, -D * 0.3), (x0, D * 0.3), (-L / 2, D * 0.42), (-L / 2, -D * 0.42)],
+            alb * 0.45,
+            shading="cylinder",
+            params={"radius": D * 0.42, "bands": []},
+        ),
+        Part(
+            _rect((x0 + x1) / 2, 0, x1 - x0, D),
+            alb,
+            shading="cylinder",
+            params=cyl,
+            texture="mli" if cfg.mli_texture and rng.random() < 0.3 else None,
+        ),
     ]
     if nose > 0.5:
-        parts.append(Part([(x1, -D / 2), (x1 + nose, -D * 0.12), (x1 + nose, D * 0.12), (x1, D / 2)],
-                          alb, shading="cylinder", params={"radius": D / 2, "bands": []}))
+        parts.append(
+            Part(
+                [(x1, -D / 2), (x1 + nose, -D * 0.12), (x1 + nose, D * 0.12), (x1, D / 2)],
+                alb,
+                shading="cylinder",
+                params={"radius": D / 2, "bands": []},
+            )
+        )
     return parts
 
 
@@ -340,8 +366,15 @@ def make_debris(rng: np.random.Generator, s: float, cfg: DomainConfig) -> list[P
     aspect = rng.uniform(1.0, 2.5)
     rad = rng.uniform(0.55, 1.0, n) * s / 2
     pts = [(r * math.cos(a), r * math.sin(a) / aspect) for r, a in zip(rad, ang)]
-    return [Part(pts, alb, shading="blob", params={"rx": s / 2, "ry": s / (2 * aspect)},
-                 texture="mli" if cfg.mli_texture and rng.random() < 0.3 else None)]
+    return [
+        Part(
+            pts,
+            alb,
+            shading="blob",
+            params={"rx": s / 2, "ry": s / (2 * aspect)},
+            texture="mli" if cfg.mli_texture and rng.random() < 0.3 else None,
+        )
+    ]
 
 
 MAKERS = {0: make_satellite, 1: make_debris, 2: make_rocket_body}
@@ -394,8 +427,7 @@ def render_object(
 
     for part in parts:
         canvas = Image.new("L", (S, S), 0)
-        pts = [((cx + x * ca - y * sa) * SS - 0.5, (cy + x * sa + y * ca) * SS - 0.5)
-               for x, y in part.poly]
+        pts = [((cx + x * ca - y * sa) * SS - 0.5, (cy + x * sa + y * ca) * SS - 0.5) for x, y in part.poly]
         ImageDraw.Draw(canvas).polygon(pts, fill=255)
         m = np.asarray(canvas, np.float32) / 255.0
         if not m.any():
@@ -454,15 +486,12 @@ def _stars(rng: np.random.Generator, n: int, size: int) -> np.ndarray:
     flux = np.exp(rng.uniform(math.log(0.03), math.log(1.5), n)).astype(np.float32)
     x0, y0 = np.floor(xs).astype(int), np.floor(ys).astype(int)
     fx, fy = (xs - x0).astype(np.float32), (ys - y0).astype(np.float32)
-    for dx, dy, w in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)),
-                      (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+    for dx, dy, w in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
         np.add.at(img, (np.clip(y0 + dy, 0, size - 1), np.clip(x0 + dx, 0, size - 1)), flux * w)
     return img
 
 
-def render_background(
-    rng: np.random.Generator, cfg: DomainConfig, sun: np.ndarray
-) -> tuple[np.ndarray, str]:
+def render_background(rng: np.random.Generator, cfg: DomainConfig, sun: np.ndarray) -> tuple[np.ndarray, str]:
     size = cfg.image_size
     kind = str(rng.choice(["space", "limb", "earth"], p=cfg.background_p))
     sky = np.full((size, size), _u(rng, cfg.sky_level), np.float32)
@@ -538,8 +567,9 @@ def sample_sensor(rng: np.random.Generator, cfg: DomainConfig) -> Sensor:
     if rng.random() < cfg.stray_light_p:
         a = rng.uniform(0, 2 * np.pi)
         sx, sy = size / 2 + size * math.cos(a), size / 2 + size * math.sin(a)
-        stray = (rng.uniform(0.05, 0.35)
-                 * np.exp(-np.hypot(xx - sx, yy - sy) / (size * rng.uniform(0.3, 0.8)))).astype(np.float32)
+        stray = (rng.uniform(0.05, 0.35) * np.exp(-np.hypot(xx - sx, yy - sy) / (size * rng.uniform(0.3, 0.8)))).astype(
+            np.float32
+        )
     sigma = _u(rng, cfg.psf_sigma)
     if rng.random() < cfg.psf_ring_p:
         k = ring_psf(sigma, rng.uniform(2.0, 3.5), rng.uniform(0.15, 0.35))
@@ -553,9 +583,16 @@ def sample_sensor(rng: np.random.Generator, cfg: DomainConfig) -> Sensor:
     v = _u(rng, cfg.vignetting)
     if v > 0:
         gain *= 1 - v * ((xx - size / 2) ** 2 + (yy - size / 2) ** 2) / (size**2 / 2)
-    return Sensor(kernel=k.astype(np.float32), gain=gain, stray=stray, full_well=_logu(rng, cfg.full_well),
-                  read_noise=_u(rng, cfg.read_noise), column_fpn=_u(rng, cfg.column_fpn),
-                  black_level=_u(rng, cfg.black_level), gamma=_u(rng, cfg.gamma))
+    return Sensor(
+        kernel=k.astype(np.float32),
+        gain=gain,
+        stray=stray,
+        full_well=_logu(rng, cfg.full_well),
+        read_noise=_u(rng, cfg.read_noise),
+        column_fpn=_u(rng, cfg.column_fpn),
+        black_level=_u(rng, cfg.black_level),
+        gamma=_u(rng, cfg.gamma),
+    )
 
 
 def apply_sensor(rng: np.random.Generator, img: np.ndarray, cfg: DomainConfig, sensor: Sensor) -> np.ndarray:
@@ -616,8 +653,7 @@ def render_scene(rng: np.random.Generator, cfg: DomainConfig, debug: bool = Fals
     size = cfg.image_size
     phase = math.radians(_u(rng, cfg.phase_angle_deg))
     az = rng.uniform(0, 2 * np.pi)
-    sun = np.array([math.sin(phase) * math.cos(az), math.sin(phase) * math.sin(az), math.cos(phase)],
-                   np.float32)
+    sun = np.array([math.sin(phase) * math.cos(az), math.sin(phase) * math.sin(az), math.cos(phase)], np.float32)
     ambient = _u(rng, cfg.ambient)
     irradiance = _u(rng, cfg.sun_irradiance)
     bg, bg_kind = render_background(rng, cfg, sun)
@@ -633,8 +669,9 @@ def render_scene(rng: np.random.Generator, cfg: DomainConfig, debug: bool = Fals
         cls = int(rng.choice(len(CLASSES), p=cfg.class_p))
         s = _logu(rng, cfg.debris_size_range if cls == 1 else cfg.size_range)
         parts = MAKERS[cls](rng, s, cfg)
-        obj = render_object(rng, parts, rng.uniform(0, 2 * np.pi), sun, ambient,
-                            (float(rng.random()), float(rng.random())))
+        obj = render_object(
+            rng, parts, rng.uniform(0, 2 * np.pi), sun, ambient, (float(rng.random()), float(rng.random()))
+        )
         h, w = obj.alpha.shape
         total = obj.alpha.sum()
         local_box = box_from_alpha(obj.alpha)

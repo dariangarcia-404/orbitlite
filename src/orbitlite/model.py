@@ -74,8 +74,9 @@ class OrbitNet(nn.Module):
         self.stem = ConvBNReLU(1, c1, 3, 2)  # /2
         self.s4 = nn.Sequential(InvertedResidual(c1, c2, 2, 3), InvertedResidual(c2, c2, 1, 3))  # /4
         self.s8 = nn.Sequential(InvertedResidual(c2, c3, 2, 3), InvertedResidual(c3, c3, 1, 3))  # /8
-        self.s16 = nn.Sequential(InvertedResidual(c3, c4, 2, 4), InvertedResidual(c4, c4, 1, 4),
-                                 InvertedResidual(c4, c4, 1, 4))  # /16
+        self.s16 = nn.Sequential(
+            InvertedResidual(c3, c4, 2, 4), InvertedResidual(c4, c4, 1, 4), InvertedResidual(c4, c4, 1, 4)
+        )  # /16
         self.lat16 = ConvBNReLU(c4, neck, 1)
         self.lat8 = ConvBNReLU(c3, neck, 1)
         self.lat4 = ConvBNReLU(c2, neck, 1)

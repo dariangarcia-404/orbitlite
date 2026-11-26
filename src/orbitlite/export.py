@@ -26,8 +26,13 @@ def export_onnx(model: OrbitNet, path: str | Path, image_size: int = 128, batch:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         torch.onnx.export(
-            deploy, (dummy,), str(path), input_names=[INPUT_NAME], output_names=OUTPUT_NAMES,
-            opset_version=OPSET, dynamo=False,
+            deploy,
+            (dummy,),
+            str(path),
+            input_names=[INPUT_NAME],
+            output_names=OUTPUT_NAMES,
+            opset_version=OPSET,
+            dynamo=False,
         )
     m = onnx.load(str(path))
     onnx.checker.check_model(m)

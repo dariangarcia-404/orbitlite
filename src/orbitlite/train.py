@@ -191,15 +191,23 @@ def train(
             avg = {k: v / cnt for k, v in running.items()}
             running = {}
             history.append({"step": step + 1, "time_s": round(time.time() - t0, 1), **avg})
-            log(f"step {step + 1:5d}/{cfg.steps}  " + "  ".join(f"{k}={v:.4f}" for k, v in avg.items())
-                + f"  ({time.time() - t0:.0f}s)")
+            log(
+                f"step {step + 1:5d}/{cfg.steps}  "
+                + "  ".join(f"{k}={v:.4f}" for k, v in avg.items())
+                + f"  ({time.time() - t0:.0f}s)"
+            )
     model.eval()
     return model, {"history": history, "train_time_s": time.time() - t0, "config": asdict(cfg)}
 
 
 @torch.no_grad()
-def predict(model: OrbitNet, images: np.ndarray, device: torch.device | str = "auto",
-            batch_size: int = 256, score_thr: float = 0.01):
+def predict(
+    model: OrbitNet,
+    images: np.ndarray,
+    device: torch.device | str = "auto",
+    batch_size: int = 256,
+    score_thr: float = 0.01,
+):
     device = pick_device(device) if isinstance(device, str) else device
     model = model.to(device).eval()
     preds = []
@@ -210,8 +218,7 @@ def predict(model: OrbitNet, images: np.ndarray, device: torch.device | str = "a
     return preds
 
 
-def evaluate_model(model: OrbitNet, ds: Dataset, device: str | torch.device = "auto",
-                   full: bool = False) -> dict:
+def evaluate_model(model: OrbitNet, ds: Dataset, device: str | torch.device = "auto", full: bool = False) -> dict:
     preds = predict(model, ds.images, device)
     gts = list(zip(ds.boxes, ds.labels))
     res = evaluate(preds, gts, NUM_CLASSES, 0.5)
@@ -229,8 +236,14 @@ def evaluate_model(model: OrbitNet, ds: Dataset, device: str | torch.device = "a
 def save_checkpoint(model: OrbitNet, path: str | Path, info: dict | None = None) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"state_dict": {k: v.cpu() for k, v in model.state_dict().items()},
-                "width": model.width, "num_classes": model.num_classes}, path)
+    torch.save(
+        {
+            "state_dict": {k: v.cpu() for k, v in model.state_dict().items()},
+            "width": model.width,
+            "num_classes": model.num_classes,
+        },
+        path,
+    )
     if info is not None:
         path.with_suffix(".json").write_text(json.dumps(info, indent=2))
 

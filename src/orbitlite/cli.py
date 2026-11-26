@@ -1,13 +1,13 @@
 """``orbitlite`` command-line interface.
 
-    orbitlite generate    render the synthetic source / target datasets
-    orbitlite train       train a detector (e.g. synthetic pretraining)
-    orbitlite experiment  data-efficiency sweep (scratch vs. synthetic init)
-    orbitlite export      checkpoint -> ONNX (FP32)
-    orbitlite quantize    ONNX FP32 -> FP16 + INT8 variants
-    orbitlite bench       accuracy + CPU latency of every ONNX model
-    orbitlite report      results/*.json -> results/report.md + charts
-    orbitlite trt         optional TensorRT build/benchmark (skips if absent)
+orbitlite generate    render the synthetic source / target datasets
+orbitlite train       train a detector (e.g. synthetic pretraining)
+orbitlite experiment  data-efficiency sweep (scratch vs. synthetic init)
+orbitlite export      checkpoint -> ONNX (FP32)
+orbitlite quantize    ONNX FP32 -> FP16 + INT8 variants
+orbitlite bench       accuracy + CPU latency of every ONNX model
+orbitlite report      results/*.json -> results/report.md + charts
+orbitlite trt         optional TensorRT build/benchmark (skips if absent)
 """
 
 from __future__ import annotations
@@ -20,10 +20,18 @@ from pathlib import Path
 
 PROFILES = {
     # split: (domain, n_images, seed)
-    "full": {"source_train": ("source", 20000, 1), "source_test": ("source", 1000, 2),
-             "target_pool": ("target", 2000, 3), "target_test": ("target", 1000, 4)},
-    "quick": {"source_train": ("source", 600, 1), "source_test": ("source", 100, 2),
-              "target_pool": ("target", 200, 3), "target_test": ("target", 100, 4)},
+    "full": {
+        "source_train": ("source", 20000, 1),
+        "source_test": ("source", 1000, 2),
+        "target_pool": ("target", 2000, 3),
+        "target_test": ("target", 1000, 4),
+    },
+    "quick": {
+        "source_train": ("source", 600, 1),
+        "source_test": ("source", 100, 2),
+        "target_pool": ("target", 200, 3),
+        "target_test": ("target", 100, 4),
+    },
 }
 
 
@@ -40,8 +48,10 @@ def cmd_generate(a: argparse.Namespace) -> None:
         t0 = time.time()
         ds = data.generate(domain, n, seed, workers=a.workers, image_size=a.image_size)
         data.save(ds, out_dir / f"{name}.npz")
-        print(f"{name:14s} domain={domain:6s} images={n:6d} objects={ds.num_objects():6d} "
-              f"({time.time() - t0:.1f}s) -> {out_dir / f'{name}.npz'}")
+        print(
+            f"{name:14s} domain={domain:6s} images={n:6d} objects={ds.num_objects():6d} "
+            f"({time.time() - t0:.1f}s) -> {out_dir / f'{name}.npz'}"
+        )
 
 
 def cmd_train(a: argparse.Namespace) -> None:
@@ -49,8 +59,9 @@ def cmd_train(a: argparse.Namespace) -> None:
     from .train import TrainConfig, evaluate_model, load_checkpoint, save_checkpoint, train
 
     ds = load(a.train)
-    cfg = TrainConfig(steps=a.steps, batch_size=a.batch_size, lr=a.lr, width=a.width, seed=a.seed,
-                      device=a.device, warmup=a.warmup)
+    cfg = TrainConfig(
+        steps=a.steps, batch_size=a.batch_size, lr=a.lr, width=a.width, seed=a.seed, device=a.device, warmup=a.warmup
+    )
     init = load_checkpoint(a.init) if a.init else None
     print(f"training on {a.train}: {len(ds)} images, {ds.num_objects()} objects")
     model, info = train(ds, cfg, init=init)
@@ -81,14 +92,28 @@ def cmd_experiment(a: argparse.Namespace) -> None:
         lr.update(select_lr(a.pilot))
         print(f"learning rates selected on the validation split ({a.pilot}): {lr}")
     lr.update(_parse_lr(a.lr, False))
-    cfg = ExperimentConfig(pool=a.pool, test=a.test, synthetic=a.synthetic, pretrained=a.pretrained, out=a.out,
-                           arms=tuple(a.arms), fractions=tuple(a.fractions), seeds=tuple(a.seeds),
-                           steps=a.steps, lr=lr, holdout=a.holdout,
-                           jobs=a.jobs, device=a.device, save_dir=a.save_dir)
+    cfg = ExperimentConfig(
+        pool=a.pool,
+        test=a.test,
+        synthetic=a.synthetic,
+        pretrained=a.pretrained,
+        out=a.out,
+        arms=tuple(a.arms),
+        fractions=tuple(a.fractions),
+        seeds=tuple(a.seeds),
+        steps=a.steps,
+        lr=lr,
+        holdout=a.holdout,
+        jobs=a.jobs,
+        device=a.device,
+        save_dir=a.save_dir,
+    )
     out = run(cfg, lr_grid=_parse_lr(a.lr_grid, True) or None)
     for row in out["summary"]:
-        print(f"{row['arm']:18s} lr={row['lr']:<7g} frac={row['fraction']:<5g} n={row['n_images']:<5d} "
-              f"mAP50={row['map50_mean']:.3f} ± {row['map50_std']:.3f}")
+        print(
+            f"{row['arm']:18s} lr={row['lr']:<7g} frac={row['fraction']:<5g} n={row['n_images']:<5d} "
+            f"mAP50={row['map50_mean']:.3f} ± {row['map50_std']:.3f}"
+        )
 
 
 def cmd_export(a: argparse.Namespace) -> None:
@@ -141,7 +166,16 @@ def cmd_quantize(a: argparse.Namespace) -> None:
 
 
 def cmd_bench(a: argparse.Namespace) -> None:
-    from .bench import accuracy, file_size_kb, latency_interleaved, machine_info, tile_images
+    from .bench import (
+        accuracy,
+        compare_ranges,
+        file_size_kb,
+        latency_interleaved,
+        machine_info,
+        op_profile,
+        paired_bootstrap,
+        tile_images,
+    )
     from .data import load
     from .quantize import RECIPES_BY_NAME
 
@@ -152,8 +186,13 @@ def cmd_bench(a: argparse.Namespace) -> None:
     for jp in (models_dir / "qat").glob("*.json"):
         recipes[jp.stem] = json.loads(jp.read_text())
     paths = sorted(models_dir.glob("*.onnx"), key=lambda p: order.index(p.stem) if p.stem in order else 99)
-    out = {"machine": machine_info(), "test_set": a.test, "n_test_images": len(test),
-           "latency_protocol": {"iters": a.iters, "rounds": a.rounds, "threads": a.threads}, "models": []}
+    out = {
+        "machine": machine_info(),
+        "test_set": a.test,
+        "n_test_images": len(test),
+        "latency_protocol": {"iters": a.iters, "rounds": a.rounds, "threads": a.threads},
+        "models": [],
+    }
     print(f"machine: {out['machine']}")
     from .quantize import weight_range_stats
 
@@ -162,15 +201,23 @@ def cmd_bench(a: argparse.Namespace) -> None:
     t0 = time.time()
     lat = latency_interleaved(paths, test.images, a.threads, a.iters, a.rounds)
     print(f"latency measured in {time.time() - t0:.0f}s")
+    ref_preds = None
     for p in paths:
-        acc = accuracy(p, test)
-        row = {"name": p.stem, "size_kb": file_size_kb(p), **acc,
-               "recipe": recipes.get(p.stem),
-               "latency": [lat[(str(p), t)] for t in a.threads]}
+        acc, preds = accuracy(p, test, return_preds=True)
+        if p.stem == "fp32":
+            ref_preds = preds
+        elif ref_preds is not None and a.bootstrap:
+            acc.update(paired_bootstrap(ref_preds, preds, test, a.bootstrap))
+        row = {
+            "name": p.stem,
+            "size_kb": file_size_kb(p),
+            **acc,
+            "recipe": recipes.get(p.stem),
+            "latency": [lat[(str(p), t)] for t in a.threads],
+        }
         out["models"].append(row)
         ls = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.3f}ms p99={d['p99_ms']:.3f}ms" for d in row["latency"])
-        print(f"{p.stem:24s} {row['size_kb']:8.1f} KB  mAP50={acc['map50']:.4f}  "
-              f"mAP50:95={acc['map50_95']:.4f}  {ls}")
+        print(f"{p.stem:24s} {row['size_kb']:8.1f} KB  mAP50={acc['map50']:.4f}  mAP50:95={acc['map50_95']:.4f}  {ls}")
     # resolution scaling (latency only): larger frames built by tiling test images
     scaling = sorted((models_dir / "scaling").glob("*.onnx"))
     if scaling:
@@ -179,8 +226,12 @@ def cmd_bench(a: argparse.Namespace) -> None:
         lat = latency_interleaved(scaling, frames, a.threads, max(60, a.iters // 5), a.rounds, warmup=10)
         out["scaling"] = []
         for p in scaling:
-            row = {"name": p.stem, "image_size": int(p.stem.rsplit("_", 1)[1]), "size_kb": file_size_kb(p),
-                   "latency": [lat[(str(p), t)] for t in a.threads]}
+            row = {
+                "name": p.stem,
+                "image_size": int(p.stem.rsplit("_", 1)[1]),
+                "size_kb": file_size_kb(p),
+                "latency": [lat[(str(p), t)] for t in a.threads],
+            }
             out["scaling"].append(row)
             ls = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.2f}ms" for d in row["latency"])
             print(f"scaling {p.stem:22s} {ls}")
@@ -188,6 +239,22 @@ def cmd_bench(a: argparse.Namespace) -> None:
         acc = accuracy(p, test)
         out.setdefault("qat_float", []).append({"name": p.stem, **acc})
         print(f"float reference {p.stem:16s} mAP50={acc['map50']:.4f}")
+    # where does the time go? (fp32 vs int8, single thread, at the largest input)
+    prof_dir = models_dir / "scaling" if (models_dir / "scaling").exists() else models_dir
+    prof_models = sorted(prof_dir.glob("fp32*.onnx")) + sorted(prof_dir.glob("int8*.onnx"))
+    if len(prof_models) >= 2:
+        frames = (
+            tile_images(test.images[:64], int(prof_models[0].stem.split("_")[-1]) // test.images.shape[1])
+            if prof_dir.name == "scaling"
+            else test.images
+        )
+        out["op_profile"] = {p.stem: op_profile(p, frames, threads=1) for p in prof_models[:1] + prof_models[-1:]}
+        for k, v in out["op_profile"].items():
+            print(f"profile {k}: " + ", ".join(f"{op} {ms:.2f}ms" for op, ms in v.items()))
+    if (models_dir / "int8_pc_minmax.onnx").exists() and (models_dir / "int8_pc_entropy.onnx").exists():
+        out["entropy_vs_minmax_ranges"] = compare_ranges(
+            models_dir / "int8_pc_minmax.onnx", models_dir / "int8_pc_entropy.onnx"
+        )
     study = sorted((models_dir / "calib_study").glob("*.onnx"))
     if study:
         out["calib_study"] = []
@@ -226,10 +293,17 @@ def cmd_qat(a: argparse.Namespace) -> None:
         model, _ = train(ds, cfg, init=model, replay=replay)
         model = strip_qat(model) if fake_quant else model.cpu().eval()
         fp = export_onnx(model, out_dir / "qat" / f"fp32_{tag}.onnx")
-        r = QuantRecipe(**{**base.__dict__, "name": f"int8_pc_minmax_{tag}",
-                           "description": ("per-channel, min/max, after QAT fine-tuning" if fake_quant else
-                                           "per-channel, min/max, after the same fine-tuning without fake quant "
-                                           "(control)")})
+        r = QuantRecipe(
+            **{
+                **base.__dict__,
+                "name": f"int8_pc_minmax_{tag}",
+                "description": (
+                    "per-channel, min/max, after QAT fine-tuning"
+                    if fake_quant
+                    else "per-channel, min/max, after the same fine-tuning without fake quant (control)"
+                ),
+            }
+        )
         quantize_int8(fp, out_dir / f"{r.name}.onnx", cal_imgs, r)
         (out_dir / "qat" / f"{r.name}.json").write_text(json.dumps(r.__dict__))
         print(f"wrote {out_dir / f'{r.name}.onnx'}")
@@ -249,8 +323,9 @@ def cmd_trt(a: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="orbitlite", description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        prog="orbitlite", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     g = sub.add_parser("generate", help="render synthetic datasets")
@@ -290,21 +365,30 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     e.add_argument("--steps", type=int, default=3000)
     e.add_argument("--lr", nargs="*", help="per-arm learning rate, e.g. scratch=2e-3")
-    e.add_argument("--pilot", default="results/pilot.json",
-                   help="pick each arm's lr from this pilot run if it exists (overridden by --lr)")
+    e.add_argument(
+        "--pilot",
+        default="results/pilot.json",
+        help="pick each arm's lr from this pilot run if it exists (overridden by --lr)",
+    )
     e.add_argument("--lr-grid", nargs="*", help="pilot mode: arm=lr1,lr2 ... runs every value")
-    e.add_argument("--holdout", type=int, default=0,
-                   help="evaluate on the last N pool images (validation) instead of the test set")
+    e.add_argument(
+        "--holdout", type=int, default=0, help="evaluate on the last N pool images (validation) instead of the test set"
+    )
     e.add_argument("--jobs", type=int, default=3)
     e.add_argument("--device", default="auto")
     e.set_defaults(func=cmd_experiment)
 
     x = sub.add_parser("export", help="checkpoint -> ONNX")
-    x.add_argument("--ckpt", default="runs/finetune/synthetic_mixed_f1_s0.pt")
+    x.add_argument("--ckpt", default="runs/finetune/synthetic_finetune_f1_s0.pt")
     x.add_argument("--out", default="runs/onnx/fp32.onnx")
     x.add_argument("--image-size", type=int, default=128)
-    x.add_argument("--scaling-sizes", type=int, nargs="*", default=[512],
-                   help="extra input sizes exported for the latency-vs-resolution study")
+    x.add_argument(
+        "--scaling-sizes",
+        type=int,
+        nargs="*",
+        default=[512],
+        help="extra input sizes exported for the latency-vs-resolution study",
+    )
     x.set_defaults(func=cmd_export)
 
     q = sub.add_parser("quantize", help="FP16 + INT8 PTQ variants")
@@ -323,11 +407,12 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--threads", type=int, nargs="+", default=[1, 4])
     b.add_argument("--iters", type=int, default=1500, help="timed runs per model/thread setting")
     b.add_argument("--rounds", type=int, default=3, help="interleaved measurement rounds")
+    b.add_argument("--bootstrap", type=int, default=300, help="paired-bootstrap resamples for Δ mAP CIs (0: off)")
     b.add_argument("--out", default="results/bench.json")
     b.set_defaults(func=cmd_bench)
 
     qa = sub.add_parser("qat", help="quantisation-aware fine-tuning, then INT8 export")
-    qa.add_argument("--ckpt", default="runs/finetune/synthetic_mixed_f1_s0.pt")
+    qa.add_argument("--ckpt", default="runs/finetune/synthetic_finetune_f1_s0.pt")
     qa.add_argument("--train", default="data/target_pool.npz")
     qa.add_argument("--replay", default="data/source_train.npz", help="mix in synthetic data ('' to disable)")
     qa.add_argument("--calib", default="data/target_pool.npz")

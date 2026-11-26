@@ -31,13 +31,13 @@ experiment:
 	$(RUN) experiment --jobs $(JOBS)
 
 export:
-	$(RUN) export --ckpt runs/finetune/synthetic_mixed_f1_s0.pt --out runs/onnx/fp32.onnx
+	$(RUN) export --ckpt runs/finetune/synthetic_finetune_f1_s0.pt --out runs/onnx/fp32.onnx
 
 quantize:
 	$(RUN) quantize --onnx runs/onnx/fp32.onnx --calib data/target_pool.npz --study
 
 qat:
-	$(RUN) qat --ckpt runs/finetune/synthetic_mixed_f1_s0.pt --steps 1000 --control
+	$(RUN) qat --ckpt runs/finetune/synthetic_finetune_f1_s0.pt --replay "" --lr 6.25e-5 --steps 1000 --control
 
 bench:
 	$(RUN) bench --models runs/onnx --test data/target_test.npz --threads 1 4
@@ -49,7 +49,7 @@ test:
 	PYTHONPATH=src $(PY) -m pytest
 
 lint:
-	$(PY) -m ruff check src tests scripts
+	$(PY) -m ruff check src tests
 
 quick:
 	$(RUN) generate --profile quick --out-dir quick/data
@@ -65,7 +65,7 @@ quick:
 	$(RUN) qat --ckpt quick/runs/finetune/synthetic_mixed_f1_s0.pt --train quick/data/target_pool.npz \
 		--replay quick/data/source_train.npz --calib quick/data/target_pool.npz --n-calib 32 --steps 20 \
 		--out-dir quick/runs/onnx --control
-	$(RUN) bench --models quick/runs/onnx --test quick/data/target_test.npz --iters 60 --rounds 2 \
+	$(RUN) bench --models quick/runs/onnx --test quick/data/target_test.npz --iters 60 --rounds 2 --bootstrap 20 \
 		--out quick/results/bench.json
 	$(RUN) report --results quick/results --data-dir quick/data --runs quick/runs
 

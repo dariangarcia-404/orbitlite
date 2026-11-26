@@ -9,8 +9,11 @@ from orbitlite.train import augment, dihedral
 
 
 def _targets():
-    boxes = [np.array([[10, 12, 30, 20], [60, 60, 100, 110]], np.float32),
-             np.array([[3, 3, 9, 8]], np.float32), np.zeros((0, 4), np.float32)]
+    boxes = [
+        np.array([[10, 12, 30, 20], [60, 60, 100, 110]], np.float32),
+        np.array([[3, 3, 9, 8]], np.float32),
+        np.zeros((0, 4), np.float32),
+    ]
     labels = [np.array([0, 2]), np.array([1]), np.array([], np.int64)]
     return boxes, labels
 
@@ -54,8 +57,11 @@ def test_focal_loss_prefers_correct_logits():
 def test_loss_backward_is_finite():
     boxes, labels = _targets()
     t = torch.from_numpy(pad_targets(boxes, labels))
-    outs = (torch.randn(3, 3, 32, 32, requires_grad=True), torch.randn(3, 2, 32, 32, requires_grad=True),
-            torch.randn(3, 2, 32, 32, requires_grad=True))
+    outs = (
+        torch.randn(3, 3, 32, 32, requires_grad=True),
+        torch.randn(3, 2, 32, 32, requires_grad=True),
+        torch.randn(3, 2, 32, 32, requires_grad=True),
+    )
     loss, parts = compute_loss(outs, t)
     loss.backward()
     assert torch.isfinite(loss) and all(np.isfinite(v) for v in parts.values())

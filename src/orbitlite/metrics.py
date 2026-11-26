@@ -101,13 +101,10 @@ def evaluate(
         aps.append(ap)
         ngts.append(n)
     valid = [a for a in aps if not np.isnan(a)]
-    return {"map": float(np.mean(valid)) if valid else float("nan"), "ap": aps, "n_gt": ngts,
-            "iou_thr": iou_thr}
+    return {"map": float(np.mean(valid)) if valid else float("nan"), "ap": aps, "n_gt": ngts, "iou_thr": iou_thr}
 
 
-def evaluate_coco_range(
-    preds: Sequence[Detections], gts: Sequence[GroundTruth], num_classes: int
-) -> float:
+def evaluate_coco_range(preds: Sequence[Detections], gts: Sequence[GroundTruth], num_classes: int) -> float:
     """Mean of mAP over IoU thresholds 0.50:0.05:0.95 (VOC-style AP at each)."""
     vals = [evaluate(preds, gts, num_classes, t)["map"] for t in np.linspace(0.5, 0.95, 10).round(2)]
     return float(np.mean(vals))

@@ -1,0 +1,1008 @@
+{
+  "machine": {
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.16",
+    "onnxruntime": "1.32.0",
+    "cpu_count": 18,
+    "load_avg_1_5_15": [
+      1.1,
+      1.54,
+      1.97
+    ],
+    "cpu": "Apple M5 Max",
+    "load_avg_after": [
+      1.31,
+      1.44,
+      1.78
+    ]
+  },
+  "test_set": "data/target_test.npz",
+  "n_test_images": 1000,
+  "latency_protocol": {
+    "iters": 1500,
+    "rounds": 3,
+    "threads": [
+      1,
+      4
+    ]
+  },
+  "models": [
+    {
+      "name": "fp32",
+      "size_kb": 1377.654296875,
+      "map50": 0.5684603340343103,
+      "ap50": [
+        0.61831311485597,
+        0.4375839757944435,
+        0.6494839114525174
+      ],
+      "map50_95": 0.2676651915393252,
+      "recipe": null,
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.0862705,
+          "p90_ms": 1.0997131,
+          "p99_ms": 1.12000125,
+          "mean_ms": 1.0879272886666667,
+          "e2e_p50_ms": 1.130667,
+          "e2e_p99_ms": 1.18601042
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.6909164999999999,
+          "p90_ms": 0.697041,
+          "p99_ms": 0.7066312499999999,
+          "mean_ms": 0.6915053126666667,
+          "e2e_p50_ms": 0.7376665,
+          "e2e_p99_ms": 0.75821217
+        }
+      ]
+    },
+    {
+      "name": "fp16",
+      "size_kb": 702.3759765625,
+      "map50": 0.5705783347842256,
+      "ap50": [
+        0.6183354809518855,
+        0.44429473044128864,
+        0.6491047929595026
+      ],
+      "map50_95": 0.2677064096909481,
+      "delta_ci95": [
+        -0.00020870866006141576,
+        0.0068603056672981765
+      ],
+      "n_boot": 300,
+      "recipe": null,
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.086708,
+          "p90_ms": 1.1000047,
+          "p99_ms": 1.11959134,
+          "mean_ms": 1.0885451273333335,
+          "e2e_p50_ms": 1.130708,
+          "e2e_p99_ms": 1.17308801
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.6911045,
+          "p90_ms": 0.6977131,
+          "p99_ms": 0.7084207499999999,
+          "mean_ms": 0.691802722,
+          "e2e_p50_ms": 0.737459,
+          "e2e_p99_ms": 0.7597098299999999
+        }
+      ]
+    },
+    {
+      "name": "int8_pt_minmax",
+      "size_kb": 419.923828125,
+      "map50": 0.574917581321316,
+      "ap50": [
+        0.623218206341281,
+        0.44885936006998317,
+        0.6526751775526838
+      ],
+      "map50_95": 0.2657999655132114,
+      "delta_ci95": [
+        -0.004539278168349239,
+        0.016024918850363307
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pt_minmax",
+        "per_channel": false,
+        "method": "minmax",
+        "percentile": 99.999,
+        "exclude_heads": false,
+        "activations": "uint8",
+        "description": "per-tensor weights, min/max calibration",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.1038335,
+          "p90_ms": 1.1222961,
+          "p99_ms": 1.14142283,
+          "mean_ms": 1.099425914,
+          "e2e_p50_ms": 1.1516255,
+          "e2e_p99_ms": 1.19017325
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.431625,
+          "p90_ms": 0.436208,
+          "p99_ms": 0.44733425,
+          "mean_ms": 0.4323494826666667,
+          "e2e_p50_ms": 0.478625,
+          "e2e_p99_ms": 0.49650083
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_minmax",
+      "size_kb": 460.5322265625,
+      "map50": 0.565128276789751,
+      "ap50": [
+        0.6141600314065772,
+        0.43923882053244157,
+        0.6419859784302342
+      ],
+      "map50_95": 0.263849609524592,
+      "delta_ci95": [
+        -0.012623221889972466,
+        0.0006529778347120131
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_minmax",
+        "per_channel": true,
+        "method": "minmax",
+        "percentile": 99.999,
+        "exclude_heads": false,
+        "activations": "uint8",
+        "description": "per-channel weights, min/max calibration",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.109521,
+          "p90_ms": 1.127667,
+          "p99_ms": 1.14804283,
+          "mean_ms": 1.1053511706666665,
+          "e2e_p50_ms": 1.1575834999999999,
+          "e2e_p99_ms": 1.1961686599999999
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.434042,
+          "p90_ms": 0.4374211,
+          "p99_ms": 0.44842350999999997,
+          "mean_ms": 0.4347800213333333,
+          "e2e_p50_ms": 0.481083,
+          "e2e_p99_ms": 0.5000511599999999
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_pctl",
+      "size_kb": 460.5361328125,
+      "map50": 0.5716820909485301,
+      "ap50": [
+        0.6242569023101681,
+        0.43930404879806123,
+        0.651485321737361
+      ],
+      "map50_95": 0.2656523487629824,
+      "delta_ci95": [
+        -0.005809740260543555,
+        0.010162509208675568
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_pctl",
+        "per_channel": true,
+        "method": "percentile",
+        "percentile": 99.999,
+        "exclude_heads": false,
+        "activations": "uint8",
+        "description": "per-channel weights, 99.999th-percentile calibration",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.1188955,
+          "p90_ms": 1.1392584000000001,
+          "p99_ms": 1.22397191,
+          "mean_ms": 1.1160891393333334,
+          "e2e_p50_ms": 1.167396,
+          "e2e_p99_ms": 1.2726903299999999
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.4338955,
+          "p90_ms": 0.4410461,
+          "p99_ms": 0.46805533,
+          "mean_ms": 0.43569903866666665,
+          "e2e_p50_ms": 0.4810835,
+          "e2e_p99_ms": 0.5319562499999999
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_entropy",
+      "size_kb": 460.5263671875,
+      "map50": 0.18901773252646195,
+      "ap50": [
+        0.12807963243557827,
+        0.22749996752455365,
+        0.21147359761925402
+      ],
+      "map50_95": 0.06484640627251617,
+      "delta_ci95": [
+        -0.4098948508657298,
+        -0.3540913774232877
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_entropy",
+        "per_channel": true,
+        "method": "entropy",
+        "percentile": 99.999,
+        "exclude_heads": false,
+        "activations": "uint8",
+        "description": "per-channel weights, entropy (KL) calibration, 2048-bin histogram",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.115875,
+          "p90_ms": 1.1309161,
+          "p99_ms": 1.1522949200000001,
+          "mean_ms": 1.1111392493333332,
+          "e2e_p50_ms": 1.163583,
+          "e2e_p99_ms": 1.20630492
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.4345,
+          "p90_ms": 0.437708,
+          "p99_ms": 0.44800041,
+          "mean_ms": 0.4351330866666667,
+          "e2e_p50_ms": 0.481542,
+          "e2e_p99_ms": 0.49854241
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_entropy_fphead",
+      "size_kb": 458.5478515625,
+      "map50": 0.42033782016890786,
+      "ap50": [
+        0.4091558158717269,
+        0.3469672369225245,
+        0.5048904077124722
+      ],
+      "map50_95": 0.14069259509475185,
+      "delta_ci95": [
+        -0.17447012028278047,
+        -0.11830038319289467
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_entropy_fphead",
+        "per_channel": true,
+        "method": "entropy",
+        "percentile": 99.999,
+        "exclude_heads": true,
+        "activations": "uint8",
+        "description": "entropy calibration as above, output convs + sigmoid left in FP32 (diagnostic)",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.141375,
+          "p90_ms": 1.1568792,
+          "p99_ms": 1.1765195800000001,
+          "mean_ms": 1.1367243753333334,
+          "e2e_p50_ms": 1.1883545,
+          "e2e_p99_ms": 1.22743867
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.452666,
+          "p90_ms": 0.4567131,
+          "p99_ms": 0.46762750000000003,
+          "mean_ms": 0.45340272800000003,
+          "e2e_p50_ms": 0.498875,
+          "e2e_p99_ms": 0.51633925
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_minmax_s8s8",
+      "size_kb": 481.8466796875,
+      "map50": 0.569650639656157,
+      "ap50": [
+        0.6160636657918714,
+        0.4426146962438813,
+        0.6502735569327183
+      ],
+      "map50_95": 0.26131198050309584,
+      "delta_ci95": [
+        -0.01303225851981608,
+        0.010649896748053046
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_minmax_s8s8",
+        "per_channel": true,
+        "method": "minmax",
+        "percentile": 99.999,
+        "exclude_heads": false,
+        "activations": "int8",
+        "description": "per-channel, min/max, symmetric INT8 activations (S8S8 kernels)",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.2951044999999999,
+          "p90_ms": 1.3137256,
+          "p99_ms": 1.33196108,
+          "mean_ms": 1.2899131986666668,
+          "e2e_p50_ms": 1.343979,
+          "e2e_p99_ms": 1.3816462500000002
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.657208,
+          "p90_ms": 0.661834,
+          "p99_ms": 0.67312542,
+          "mean_ms": 0.6580980733333334,
+          "e2e_p50_ms": 0.705667,
+          "e2e_p99_ms": 0.72683691
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_minmax_fphead",
+      "size_kb": 458.5537109375,
+      "map50": 0.566837785860717,
+      "ap50": [
+        0.6103767848840417,
+        0.4438551734478483,
+        0.646281399250261
+      ],
+      "map50_95": 0.2646008986264398,
+      "delta_ci95": [
+        -0.00857051251084466,
+        0.003546077885886159
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_minmax_fphead",
+        "per_channel": true,
+        "method": "minmax",
+        "percentile": 99.999,
+        "exclude_heads": true,
+        "activations": "uint8",
+        "description": "per-channel, min/max, output convs + sigmoid left in FP32",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.1425,
+          "p90_ms": 1.1564211,
+          "p99_ms": 1.17558467,
+          "mean_ms": 1.1370325193333335,
+          "e2e_p50_ms": 1.189083,
+          "e2e_p99_ms": 1.22442033
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.454167,
+          "p90_ms": 0.459,
+          "p99_ms": 0.47096024000000003,
+          "mean_ms": 0.45485775866666667,
+          "e2e_p50_ms": 0.500375,
+          "e2e_p99_ms": 0.5197088299999999
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_minmax_ftctrl",
+      "size_kb": 460.5322265625,
+      "map50": 0.5629591425425203,
+      "ap50": [
+        0.6323157880673722,
+        0.4306386297606892,
+        0.6259230097994997
+      ],
+      "map50_95": 0.26318680179913156,
+      "delta_ci95": [
+        -0.015813471481674772,
+        0.0026668929940222748
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_minmax_ftctrl",
+        "per_channel": true,
+        "method": "minmax",
+        "percentile": 99.999,
+        "exclude_heads": false,
+        "activations": "uint8",
+        "description": "per-channel, min/max, after the same fine-tuning without fake quant (control)",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.1172084999999998,
+          "p90_ms": 1.1305881,
+          "p99_ms": 1.148125,
+          "mean_ms": 1.112253452,
+          "e2e_p50_ms": 1.164167,
+          "e2e_p99_ms": 1.19987958
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.435542,
+          "p90_ms": 0.439417,
+          "p99_ms": 0.44888333,
+          "mean_ms": 0.4361651113333334,
+          "e2e_p50_ms": 0.4818125,
+          "e2e_p99_ms": 0.49891742
+        }
+      ]
+    },
+    {
+      "name": "int8_pc_minmax_qat",
+      "size_kb": 460.5322265625,
+      "map50": 0.5638665362726599,
+      "ap50": [
+        0.6238515584109441,
+        0.43173468717768965,
+        0.636013363229346
+      ],
+      "map50_95": 0.2649027555569529,
+      "delta_ci95": [
+        -0.014614921748587691,
+        0.002256048602458928
+      ],
+      "n_boot": 300,
+      "recipe": {
+        "name": "int8_pc_minmax_qat",
+        "per_channel": true,
+        "method": "minmax",
+        "percentile": 99.999,
+        "exclude_heads": false,
+        "activations": "uint8",
+        "description": "per-channel, min/max, after QAT fine-tuning",
+        "extra": {}
+      },
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 1500,
+          "p50_ms": 1.119292,
+          "p90_ms": 1.13,
+          "p99_ms": 1.14775458,
+          "mean_ms": 1.113405832,
+          "e2e_p50_ms": 1.165646,
+          "e2e_p99_ms": 1.19762792
+        },
+        {
+          "threads": 4,
+          "iters": 1500,
+          "p50_ms": 0.435375,
+          "p90_ms": 0.439375,
+          "p99_ms": 0.44975,
+          "mean_ms": 0.4358397653333333,
+          "e2e_p50_ms": 0.48125,
+          "e2e_p99_ms": 0.49979367
+        }
+      ]
+    }
+  ],
+  "weight_ranges": {
+    "n_conv": 33,
+    "median_max_over_min": 4.551453590393066,
+    "median_max_over_min_depthwise": 9.702744483947754,
+    "frac_channels_below_1_16": 0.0012791813239526704,
+    "layers": [
+      {
+        "name": "/model/stem/stem.0/Conv",
+        "depthwise": false,
+        "channels": 16,
+        "max_over_min": 5.3977789878845215,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s4/s4.0/block/block.0/block.0.0/Conv",
+        "depthwise": false,
+        "channels": 48,
+        "max_over_min": 22.439847946166992,
+        "frac_below_1_16": 0.020833333333333332
+      },
+      {
+        "name": "/model/s4/s4.0/block/block.1/block.1.0/Conv",
+        "depthwise": true,
+        "channels": 48,
+        "max_over_min": 18.81963348388672,
+        "frac_below_1_16": 0.0625
+      },
+      {
+        "name": "/model/s4/s4.0/block/block.2/block.2.0/Conv",
+        "depthwise": false,
+        "channels": 24,
+        "max_over_min": 2.177065849304199,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s4/s4.1/block/block.0/block.0.0/Conv",
+        "depthwise": false,
+        "channels": 72,
+        "max_over_min": 5.737074375152588,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s4/s4.1/block/block.1/block.1.0/Conv",
+        "depthwise": true,
+        "channels": 72,
+        "max_over_min": 7.201764106750488,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s4/s4.1/block/block.2/block.2.0/Conv",
+        "depthwise": false,
+        "channels": 24,
+        "max_over_min": 2.0841474533081055,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s8/s8.0/block/block.0/block.0.0/Conv",
+        "depthwise": false,
+        "channels": 72,
+        "max_over_min": 4.132409572601318,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s8/s8.0/block/block.1/block.1.0/Conv",
+        "depthwise": true,
+        "channels": 72,
+        "max_over_min": 9.702744483947754,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s8/s8.0/block/block.2/block.2.0/Conv",
+        "depthwise": false,
+        "channels": 40,
+        "max_over_min": 2.48128604888916,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s8/s8.1/block/block.0/block.0.0/Conv",
+        "depthwise": false,
+        "channels": 120,
+        "max_over_min": 7.996212005615234,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s8/s8.1/block/block.1/block.1.0/Conv",
+        "depthwise": true,
+        "channels": 120,
+        "max_over_min": 8.860413551330566,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s8/s8.1/block/block.2/block.2.0/Conv",
+        "depthwise": false,
+        "channels": 40,
+        "max_over_min": 2.731492757797241,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.0/block/block.0/block.0.0/Conv",
+        "depthwise": false,
+        "channels": 160,
+        "max_over_min": 3.2392916679382324,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.0/block/block.1/block.1.0/Conv",
+        "depthwise": true,
+        "channels": 160,
+        "max_over_min": 5.889964580535889,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.0/block/block.2/block.2.0/Conv",
+        "depthwise": false,
+        "channels": 80,
+        "max_over_min": 2.975701332092285,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.1/block/block.0/block.0.0/Conv",
+        "depthwise": false,
+        "channels": 320,
+        "max_over_min": 8.272842407226562,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.1/block/block.1/block.1.0/Conv",
+        "depthwise": true,
+        "channels": 320,
+        "max_over_min": 10.137868881225586,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.1/block/block.2/block.2.0/Conv",
+        "depthwise": false,
+        "channels": 80,
+        "max_over_min": 2.8247852325439453,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.2/block/block.0/block.0.0/Conv",
+        "depthwise": false,
+        "channels": 320,
+        "max_over_min": 6.77394437789917,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.2/block/block.1/block.1.0/Conv",
+        "depthwise": true,
+        "channels": 320,
+        "max_over_min": 15.387532234191895,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/s16/s16.2/block/block.2/block.2.0/Conv",
+        "depthwise": false,
+        "channels": 80,
+        "max_over_min": 2.6302525997161865,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/lat16/lat16.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 3.2841134071350098,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/lat8/lat8.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 2.411571741104126,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/smooth8/smooth8.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 3.345200777053833,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/lat4/lat4.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 2.308311939239502,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/smooth4/smooth4.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 4.551453590393066,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/hm/hm.0/hm.0.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 7.145200729370117,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/hm/hm.1/Conv",
+        "depthwise": false,
+        "channels": 3,
+        "max_over_min": 1.2647275924682617,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/wh/wh.0/wh.0.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 11.928360939025879,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/wh/wh.1/Conv",
+        "depthwise": false,
+        "channels": 2,
+        "max_over_min": 1.0001221895217896,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/off/off.0/off.0.0/Conv",
+        "depthwise": false,
+        "channels": 64,
+        "max_over_min": 5.6366729736328125,
+        "frac_below_1_16": 0.0
+      },
+      {
+        "name": "/model/off/off.1/Conv",
+        "depthwise": false,
+        "channels": 2,
+        "max_over_min": 1.0078431367874146,
+        "frac_below_1_16": 0.0
+      }
+    ]
+  },
+  "scaling": [
+    {
+      "name": "fp16_512",
+      "image_size": 512,
+      "size_kb": 702.4423828125,
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 300,
+          "p50_ms": 14.969270999999999,
+          "p90_ms": 15.051520900000002,
+          "p99_ms": 15.09794967,
+          "mean_ms": 14.952653479999999,
+          "e2e_p50_ms": 15.210604,
+          "e2e_p99_ms": 15.36902934
+        },
+        {
+          "threads": 4,
+          "iters": 300,
+          "p50_ms": 7.941438,
+          "p90_ms": 8.0154497,
+          "p99_ms": 8.108397080000001,
+          "mean_ms": 7.9492736200000005,
+          "e2e_p50_ms": 8.1898955,
+          "e2e_p99_ms": 8.339490499999998
+        }
+      ]
+    },
+    {
+      "name": "fp32_512",
+      "image_size": 512,
+      "size_kb": 1377.66015625,
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 300,
+          "p50_ms": 14.997584,
+          "p90_ms": 15.0635372,
+          "p99_ms": 15.255132499999998,
+          "mean_ms": 14.988209426666666,
+          "e2e_p50_ms": 15.2265205,
+          "e2e_p99_ms": 15.52780666
+        },
+        {
+          "threads": 4,
+          "iters": 300,
+          "p50_ms": 8.0215,
+          "p90_ms": 8.4969578,
+          "p99_ms": 8.574517420000001,
+          "mean_ms": 8.140307356666666,
+          "e2e_p50_ms": 8.2725835,
+          "e2e_p99_ms": 8.89239742
+        }
+      ]
+    },
+    {
+      "name": "int8_512",
+      "image_size": 512,
+      "size_kb": 460.5908203125,
+      "latency": [
+        {
+          "threads": 1,
+          "iters": 300,
+          "p50_ms": 17.4100415,
+          "p90_ms": 17.4679122,
+          "p99_ms": 17.52256917,
+          "mean_ms": 17.415968843333335,
+          "e2e_p50_ms": 17.6895625,
+          "e2e_p99_ms": 17.8157875
+        },
+        {
+          "threads": 4,
+          "iters": 300,
+          "p50_ms": 5.5722495,
+          "p90_ms": 5.8206166,
+          "p99_ms": 6.152989669999999,
+          "mean_ms": 5.626511486666667,
+          "e2e_p50_ms": 5.8690204999999995,
+          "e2e_p99_ms": 6.56794976
+        }
+      ]
+    }
+  ],
+  "qat_float": [
+    {
+      "name": "fp32_ftctrl",
+      "map50": 0.56986465713647,
+      "ap50": [
+        0.6280102664170899,
+        0.44378685942974094,
+        0.6377968455625794
+      ],
+      "map50_95": 0.2664330185939522
+    },
+    {
+      "name": "fp32_qat",
+      "map50": 0.5689706998014785,
+      "ap50": [
+        0.6290988035911387,
+        0.4396231547847586,
+        0.6381901410285382
+      ],
+      "map50_95": 0.2674608539173292
+    }
+  ],
+  "op_profile": {
+    "fp32_512": {
+      "Conv (dense)": 8.181200000000025,
+      "Conv (depthwise)": 4.487019999999999,
+      "Transpose": 2.0742799999999986,
+      "Resize": 0.22190000000000015,
+      "Add": 0.14038
+    },
+    "int8_512": {
+      "Conv (dense)": 15.390719999999986,
+      "Conv (depthwise)": 1.0384000000000002,
+      "Resize": 0.6399000000000002,
+      "QLinearAdd": 0.35094000000000075,
+      "Transpose": 0.03276000000000004,
+      "QuantizeLinear": 0.02922000000000002,
+      "DequantizeLinear": 0.010219999999999998,
+      "QLinearSigmoid": 0.01008
+    }
+  },
+  "entropy_vs_minmax_ranges": {
+    "median_hi_ratio": 0.2509765288918678,
+    "min_hi_ratio": 0.12597652193784942,
+    "outputs": {
+      "offset": {
+        "ref_hi": 1.4907730221748352,
+        "other_hi": 1.325403538532555
+      },
+      "wh": {
+        "ref_hi": 10.750497162342072,
+        "other_hi": 10.24064851924777
+      },
+      "heatmap": {
+        "ref_hi": 0.8536678331438452,
+        "other_hi": 0.21425056824227795
+      }
+    }
+  },
+  "calib_study": [
+    {
+      "domain": "source",
+      "n_calib": 128,
+      "map50": 0.5727659038169676,
+      "ap50": [
+        0.6195007114398867,
+        0.4474987928110406,
+        0.6512982071999756
+      ],
+      "map50_95": 0.2672612307209773
+    },
+    {
+      "domain": "source",
+      "n_calib": 32,
+      "map50": 0.5695315527704276,
+      "ap50": [
+        0.6200658352563054,
+        0.44070860176414983,
+        0.6478202212908272
+      ],
+      "map50_95": 0.2641255048322399
+    },
+    {
+      "domain": "source",
+      "n_calib": 512,
+      "map50": 0.5671105137695169,
+      "ap50": [
+        0.6082883917826913,
+        0.44429264622363224,
+        0.6487505033022272
+      ],
+      "map50_95": 0.2652281429918333
+    },
+    {
+      "domain": "source",
+      "n_calib": 8,
+      "map50": 0.5685161871428622,
+      "ap50": [
+        0.6221681738605926,
+        0.43964938882865967,
+        0.6437309987393343
+      ],
+      "map50_95": 0.2651651898187041
+    },
+    {
+      "domain": "target",
+      "n_calib": 128,
+      "map50": 0.5652972480444881,
+      "ap50": [
+        0.6205508132223911,
+        0.4340450477169657,
+        0.6412958831941074
+      ],
+      "map50_95": 0.2637399516140671
+    },
+    {
+      "domain": "target",
+      "n_calib": 32,
+      "map50": 0.5616332460477632,
+      "ap50": [
+        0.6122618609125683,
+        0.4289210397597978,
+        0.6437168374709235
+      ],
+      "map50_95": 0.2654710782550026
+    },
+    {
+      "domain": "target",
+      "n_calib": 512,
+      "map50": 0.565464311431375,
+      "ap50": [
+        0.6087542964188901,
+        0.43623278661471127,
+        0.6514058512605236
+      ],
+      "map50_95": 0.2636094491665622
+    },
+    {
+      "domain": "target",
+      "n_calib": 8,
+      "map50": 0.5322852893413456,
+      "ap50": [
+        0.5505453475102682,
+        0.4474663317698303,
+        0.5988441887439384
+      ],
+      "map50_95": 0.23714198977980416
+    }
+  ]
+}

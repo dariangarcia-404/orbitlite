@@ -57,10 +57,17 @@ def encode(targets: torch.Tensor, num_classes: int, out_hw: tuple[int, int]) -> 
     iy = cy.floor().clamp(0, H - 1)
     sx = (GAUSS_ALPHA * w / 6).clamp(min=MIN_SIGMA)
     sy = (GAUSS_ALPHA * h / 6).clamp(min=MIN_SIGMA)
-    gy, gx = torch.meshgrid(torch.arange(H, device=dev, dtype=torch.float32),
-                            torch.arange(W, device=dev, dtype=torch.float32), indexing="ij")
-    g = torch.exp(-((gx[None] - ix[:, None, None]) ** 2 / (2 * sx[:, None, None] ** 2)
-                    + (gy[None] - iy[:, None, None]) ** 2 / (2 * sy[:, None, None] ** 2)))
+    gy, gx = torch.meshgrid(
+        torch.arange(H, device=dev, dtype=torch.float32),
+        torch.arange(W, device=dev, dtype=torch.float32),
+        indexing="ij",
+    )
+    g = torch.exp(
+        -(
+            (gx[None] - ix[:, None, None]) ** 2 / (2 * sx[:, None, None] ** 2)
+            + (gy[None] - iy[:, None, None]) ** 2 / (2 * sy[:, None, None] ** 2)
+        )
+    )
     with warnings.catch_warnings():  # index_reduce is flagged "beta" on some backends
         warnings.simplefilter("ignore")
         hm.index_reduce_(0, b_idx * num_classes + cls, g.view(-1, H * W), "amax", include_self=True)
@@ -127,8 +134,9 @@ def decode_torch(
     boxes, scores, cls = boxes.cpu().numpy(), scores.cpu().numpy(), cls.cpu().numpy()
     for i in range(B):
         keep = scores[i] > score_thr
-        out.append((boxes[i][keep].astype(np.float32), scores[i][keep].astype(np.float32),
-                    cls[i][keep].astype(np.int64)))
+        out.append(
+            (boxes[i][keep].astype(np.float32), scores[i][keep].astype(np.float32), cls[i][keep].astype(np.int64))
+        )
     return out
 
 

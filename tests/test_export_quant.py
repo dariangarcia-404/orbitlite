@@ -93,3 +93,10 @@ def test_weight_range_stats(fp32):
     assert st["median_max_over_min"] >= 1.0
     assert 0.0 <= st["frac_channels_below_1_16"] <= 1.0
     assert any(layer["depthwise"] for layer in st["layers"])
+
+
+def test_entropy_calibration_is_not_minmax(fp32, tmp_path, images):
+    """Guards the onnxruntime workaround in quantize._entropy_bins."""
+    a = quantize_int8(fp32, tmp_path / "mm.onnx", images[:8], RECIPES_BY_NAME["int8_pc_minmax"])
+    b = quantize_int8(fp32, tmp_path / "ent.onnx", images[:8], RECIPES_BY_NAME["int8_pc_entropy"])
+    assert a.read_bytes() != b.read_bytes()

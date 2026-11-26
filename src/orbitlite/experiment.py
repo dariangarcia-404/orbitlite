@@ -75,16 +75,33 @@ def _run_one(args: tuple[dict, str, float, int, float]) -> dict:
     test = val if val is not None else load(cfg.test)
     init = load_checkpoint(cfg.pretrained) if arm != "scratch" else None
     replay = load(cfg.synthetic) if arm == "synthetic_mixed" else None
-    tc = TrainConfig(steps=cfg.steps, batch_size=cfg.batch_size, lr=lr, warmup=cfg.warmup,
-                     seed=seed, device=cfg.device, log_every=10**9, replay_fraction=cfg.replay_fraction)
+    tc = TrainConfig(
+        steps=cfg.steps,
+        batch_size=cfg.batch_size,
+        lr=lr,
+        warmup=cfg.warmup,
+        seed=seed,
+        device=cfg.device,
+        log_every=10**9,
+        replay_fraction=cfg.replay_fraction,
+    )
     t0 = time.time()
     model, info = train(sub, tc, init=init, log=lambda *_: None, replay=replay)
     ev = evaluate_model(model, test, cfg.device)
     if not cfg.holdout:
         save_checkpoint(model, Path(cfg.save_dir) / f"{arm}_f{frac:g}_s{seed}.pt")
-    return {"arm": arm, "fraction": frac, "n_images": len(sub), "n_objects": sub.num_objects(), "seed": seed,
-            "lr": lr, "map50": ev["map50"], "ap50": ev["ap50"], "train_time_s": time.time() - t0,
-            "final_loss": info["history"][-1]["loss"]}
+    return {
+        "arm": arm,
+        "fraction": frac,
+        "n_images": len(sub),
+        "n_objects": sub.num_objects(),
+        "seed": seed,
+        "lr": lr,
+        "map50": ev["map50"],
+        "ap50": ev["ap50"],
+        "train_time_s": time.time() - t0,
+        "final_loss": info["history"][-1]["loss"],
+    }
 
 
 def run(cfg: ExperimentConfig, log=print, lr_grid: dict | None = None) -> dict:
@@ -94,19 +111,21 @@ def run(cfg: ExperimentConfig, log=print, lr_grid: dict | None = None) -> dict:
     from .train import evaluate_model, load_checkpoint
 
     grid = lr_grid or {a: [cfg.lr[a]] for a in cfg.arms}
-    jobs = [(asdict(cfg), arm, f, s, lr) for s in cfg.seeds for f in cfg.fractions
-            for arm in cfg.arms for lr in grid[arm]]
+    jobs = [
+        (asdict(cfg), arm, f, s, lr) for s in cfg.seeds for f in cfg.fractions for arm in cfg.arms for lr in grid[arm]
+    ]
     log(f"data-efficiency: {len(jobs)} runs, {cfg.jobs} in parallel, {cfg.steps} steps each")
     results = []
     t0 = time.time()
     with ProcessPoolExecutor(cfg.jobs, mp_context=mp.get_context("spawn")) as ex:
         for r in ex.map(_run_one, jobs):
             results.append(r)
-            log(f"  [{len(results):3d}/{len(jobs)}] {r['arm']:18s} lr={r['lr']:<7g} frac={r['fraction']:<5g} "
+            log(
+                f"  [{len(results):3d}/{len(jobs)}] {r['arm']:18s} lr={r['lr']:<7g} frac={r['fraction']:<5g} "
                 f"n={r['n_images']:<5d} seed={r['seed']}  mAP50={r['map50']:.3f}  "
-                f"({r['train_time_s']:.0f}s, total {time.time() - t0:.0f}s)")
-    out = {"config": asdict(cfg), "runs": results, "summary": summarize(results),
-           "total_time_s": time.time() - t0}
+                f"({r['train_time_s']:.0f}s, total {time.time() - t0:.0f}s)"
+            )
+    out = {"config": asdict(cfg), "runs": results, "summary": summarize(results), "total_time_s": time.time() - t0}
     if not cfg.holdout:
         # zero-label reference point: the synthetic model applied directly
         out["synthetic_only"] = evaluate_model(load_checkpoint(cfg.pretrained), load(cfg.test), cfg.device)
@@ -132,11 +151,22 @@ def select_lr(pilot_path: str | Path) -> dict[str, float]:
 
 def summarize(results: list[dict]) -> list[dict]:
     rows = []
-    keys = sorted({(r["arm"], r["lr"], r["fraction"]) for r in results},
-                  key=lambda k: (ARMS.index(k[0]) if k[0] in ARMS else 9, k[1], k[2]))
+    keys = sorted(
+        {(r["arm"], r["lr"], r["fraction"]) for r in results},
+        key=lambda k: (ARMS.index(k[0]) if k[0] in ARMS else 9, k[1], k[2]),
+    )
     for arm, lr, f in keys:
         sel = [r for r in results if (r["arm"], r["lr"], r["fraction"]) == (arm, lr, f)]
         v = [r["map50"] for r in sel]
-        rows.append({"arm": arm, "lr": lr, "fraction": f, "n_images": int(sel[0]["n_images"]),
-                     "map50_mean": float(np.mean(v)), "map50_std": float(np.std(v)), "n_seeds": len(v)})
+        rows.append(
+            {
+                "arm": arm,
+                "lr": lr,
+                "fraction": f,
+                "n_images": int(sel[0]["n_images"]),
+                "map50_mean": float(np.mean(v)),
+                "map50_std": float(np.std(v)),
+                "n_seeds": len(v),
+            }
+        )
     return rows

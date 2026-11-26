@@ -5,8 +5,7 @@ from orbitlite.metrics import average_precision, box_iou, class_ap, evaluate, ev
 
 
 def det(boxes, scores, labels):
-    return (np.array(boxes, np.float32).reshape(-1, 4), np.array(scores, np.float32),
-            np.array(labels, np.int64))
+    return (np.array(boxes, np.float32).reshape(-1, 4), np.array(scores, np.float32), np.array(labels, np.int64))
 
 
 def gt(boxes, labels):
@@ -36,8 +35,7 @@ def test_hand_computed_interpolation():
     # 2 GT. Ranked: TP, FP, TP -> recall .5,.5,1  precision 1,.5,.667
     # all-point AP = 0.5 * 1 + 0.5 * (2/3)
     g = [gt([[0, 0, 10, 10]], [0]), gt([[0, 0, 10, 10]], [0])]
-    p = [det([[0, 0, 10, 10], [40, 40, 50, 50]], [0.9, 0.8], [0, 0]),
-         det([[0, 0, 10, 10]], [0.7], [0])]
+    p = [det([[0, 0, 10, 10], [40, 40, 50, 50]], [0.9, 0.8], [0, 0]), det([[0, 0, 10, 10]], [0.7], [0])]
     assert class_ap(p, g, 0)[0] == pytest.approx(0.5 + 0.5 * 2 / 3)
 
 
@@ -45,8 +43,7 @@ def test_precision_envelope_uses_later_higher_precision():
     # 3 GT. Ranked: FP, TP, TP, TP -> precision .0,.5,.667,.75 recall 0,1/3,2/3,1
     # envelope at each recall step = .75 -> AP = .75
     g = [gt([[0, 0, 10, 10], [20, 0, 30, 10], [40, 0, 50, 10]], [0, 0, 0])]
-    p = [det([[90, 90, 99, 99], [0, 0, 10, 10], [20, 0, 30, 10], [40, 0, 50, 10]],
-             [0.9, 0.8, 0.7, 0.6], [0, 0, 0, 0])]
+    p = [det([[90, 90, 99, 99], [0, 0, 10, 10], [20, 0, 30, 10], [40, 0, 50, 10]], [0.9, 0.8, 0.7, 0.6], [0, 0, 0, 0])]
     assert class_ap(p, g, 0)[0] == pytest.approx(0.75)
 
 

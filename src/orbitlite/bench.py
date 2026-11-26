@@ -37,12 +37,29 @@ def predict_onnx(sess: ort.InferenceSession, images: np.ndarray, score_thr: floa
     return preds
 
 
-def accuracy(path: str | Path, ds: Dataset, threads: int = 4) -> dict:
+def accuracy(path: str | Path, ds: Dataset, threads: int = 4, return_preds: bool = False):
     sess = make_session(path, threads)
     preds = predict_onnx(sess, ds.images)
     gts = list(zip(ds.boxes, ds.labels))
     r = evaluate(preds, gts, NUM_CLASSES, 0.5)
-    return {"map50": r["map"], "ap50": r["ap"], "map50_95": evaluate_coco_range(preds, gts, NUM_CLASSES)}
+    out = {"map50": r["map"], "ap50": r["ap"], "map50_95": evaluate_coco_range(preds, gts, NUM_CLASSES)}
+    return (out, preds) if return_preds else out
+
+
+def paired_bootstrap(preds_a, preds_b, ds: Dataset, n: int = 300, seed: int = 0) -> dict:
+    """95% CI of mAP@0.5(b) - mAP@0.5(a) by resampling test images with replacement
+    (the same resample for both models, so shared difficulty cancels out)."""
+    rng = np.random.default_rng(seed)
+    gts = list(zip(ds.boxes, ds.labels))
+    diffs = np.empty(n)
+    for i in range(n):
+        idx = rng.integers(0, len(gts), len(gts))
+        g = [gts[j] for j in idx]
+        diffs[i] = (
+            evaluate([preds_b[j] for j in idx], g, NUM_CLASSES)["map"]
+            - evaluate([preds_a[j] for j in idx], g, NUM_CLASSES)["map"]
+        )
+    return {"delta_ci95": [float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))], "n_boot": n}
 
 
 def latency_samples(
@@ -72,10 +89,14 @@ def latency_samples(
 
 def summarize_latency(model_t: np.ndarray, total_t: np.ndarray, threads: int) -> dict:
     return {
-        "threads": threads, "iters": len(model_t),
-        "p50_ms": float(np.percentile(model_t, 50)), "p90_ms": float(np.percentile(model_t, 90)),
-        "p99_ms": float(np.percentile(model_t, 99)), "mean_ms": float(model_t.mean()),
-        "e2e_p50_ms": float(np.percentile(total_t, 50)), "e2e_p99_ms": float(np.percentile(total_t, 99)),
+        "threads": threads,
+        "iters": len(model_t),
+        "p50_ms": float(np.percentile(model_t, 50)),
+        "p90_ms": float(np.percentile(model_t, 90)),
+        "p99_ms": float(np.percentile(model_t, 99)),
+        "mean_ms": float(model_t.mean()),
+        "e2e_p50_ms": float(np.percentile(total_t, 50)),
+        "e2e_p99_ms": float(np.percentile(total_t, 99)),
     }
 
 
@@ -126,8 +147,9 @@ def machine_info() -> dict:
     }
     if platform.system() == "Darwin":
         try:
-            info["cpu"] = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"],
-                                         capture_output=True, text=True, check=True).stdout.strip()
+            info["cpu"] = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=True
+            ).stdout.strip()
         except Exception:  # pragma: no cover
             pass
     else:
@@ -139,3 +161,68 @@ def machine_info() -> dict:
         except Exception:  # pragma: no cover
             pass
     return info
+
+
+def op_profile(path: str | Path, images: np.ndarray, threads: int = 1, runs: int = 50) -> dict[str, float]:
+    """Mean kernel time per run (ms) by operator type, using onnxruntime's
+    profiler. Convolutions are split into depthwise (group > 1) and dense."""
+    import json as _json
+    import tempfile
+
+    import onnx
+
+    with tempfile.TemporaryDirectory() as tmp:
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = threads
+        so.inter_op_num_threads = 1
+        so.log_severity_level = 3
+        so.enable_profiling = True
+        so.profile_file_prefix = str(Path(tmp) / "prof")
+        so.optimized_model_filepath = str(Path(tmp) / "opt.onnx")
+        sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
+        groups = {
+            n.name: next((a.i for a in n.attribute if a.name == "group"), 1)
+            for n in onnx.load(so.optimized_model_filepath).graph.node
+        }
+        x = images[0][None, None].astype(np.float32) / 255.0
+        for _ in range(runs):
+            sess.run(None, {INPUT_NAME: x})
+        events = _json.loads(Path(sess.end_profiling()).read_text())
+    agg: dict[str, float] = {}
+    for e in events:
+        if e.get("cat") == "Node" and e["name"].endswith("_kernel_time"):
+            op = e["args"]["op_name"]
+            if "Conv" in op:
+                op = "Conv (depthwise)" if groups.get(e["name"][: -len("_kernel_time")], 1) > 1 else "Conv (dense)"
+            agg[op] = agg.get(op, 0.0) + e["dur"] / 1000.0 / runs
+    return dict(sorted(agg.items(), key=lambda kv: -kv[1]))
+
+
+def activation_ranges(path: str | Path) -> dict[str, tuple[float, float]]:
+    """Per-tensor activation ranges [lo, hi] implied by a QDQ model's scales/zero points."""
+    import onnx
+    from onnx import numpy_helper
+
+    m = onnx.load(str(path))
+    init = {i.name: numpy_helper.to_array(i) for i in m.graph.initializer}
+    out = {}
+    for n in m.graph.node:
+        if n.op_type == "QuantizeLinear" and n.input[1] in init and init[n.input[1]].size == 1:
+            scale = float(init[n.input[1]].item())
+            zp = init[n.input[2]] if len(n.input) > 2 and n.input[2] in init else np.array(0, np.uint8)
+            info = np.iinfo(zp.dtype)
+            out[n.input[0]] = (scale * (info.min - int(zp.item())), scale * (info.max - int(zp.item())))
+    return out
+
+
+def compare_ranges(ref: str | Path, other: str | Path) -> dict:
+    """How much narrower are `other`'s activation ranges than `ref`'s?"""
+    a, b = activation_ranges(ref), activation_ranges(other)
+    ratios = {k: b[k][1] / a[k][1] for k in a if k in b and a[k][1] > 0}
+    out_keys = [k for k in ratios if k.startswith(("heatmap", "wh", "offset"))]
+    inner = [v for k, v in ratios.items() if k not in out_keys and k != INPUT_NAME]
+    return {
+        "median_hi_ratio": float(np.median(inner)),
+        "min_hi_ratio": float(np.min(inner)),
+        "outputs": {k.split("_")[0]: {"ref_hi": a[k][1], "other_hi": b[k][1]} for k in out_keys},
+    }
