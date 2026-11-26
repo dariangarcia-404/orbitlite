@@ -34,25 +34,25 @@ Each run: 3000 steps, batch 64, cosine schedule, same augmentation. Learning rat
 
 ## 3. Export, quantisation and CPU latency
 
-Machine: Apple M5 Max, macOS-26.6.2-arm64-arm-64bit, onnxruntime 1.32.0 (CPU execution provider). Batch 1, 1500 timed runs after warm-up, input 1x1x128x128, accuracy on 1000 target-test images. Latency is `session.run` only; `e2e` adds numpy peak-picking/decoding. Δ CIs: paired bootstrap over test images.
+Machine: Apple M5 Max, macOS-26.6.2-arm64-arm-64bit, onnxruntime 1.32.0 (CPU execution provider); load average (1/5/15 min) 1.47/2.37/4.82 before and 2.01/2.03/3.81 after the benchmark. Batch 1, 1500 timed runs after warm-up, input 1x1x128x128, accuracy on 1000 target-test images. Latency is `session.run` only; `e2e` adds numpy peak-picking/decoding. Δ CIs: paired bootstrap over test images.
 
 ![quantization](quantization.png)
 
 | Model | Size (KB) | mAP@0.5 | Δ vs FP32 [95% CI] | AP@0.5 sat / deb / rb | mAP@0.5:0.95 | 1T p50 / p99 (ms) | 4T p50 / p99 (ms) | 1T e2e p50 (ms) |
 |---|---|---|---|---|---|---|---|---|
-| fp32 | 1378 | 0.568 | +0.000 | 0.618 / 0.438 / 0.649 | 0.268 | 1.086 / 1.120 | 0.691 / 0.707 | 1.131 |
-| fp16 | 702 | 0.571 | +0.002 [-0.000, +0.007] | 0.618 / 0.444 / 0.649 | 0.268 | 1.087 / 1.120 | 0.691 / 0.708 | 1.131 |
-| int8_pt_minmax | 420 | 0.575 | +0.006 [-0.005, +0.016] | 0.623 / 0.449 / 0.653 | 0.266 | 1.104 / 1.141 | 0.432 / 0.447 | 1.152 |
-| int8_pc_minmax | 461 | 0.565 | -0.003 [-0.013, +0.001] | 0.614 / 0.439 / 0.642 | 0.264 | 1.110 / 1.148 | 0.434 / 0.448 | 1.158 |
-| int8_pc_pctl | 461 | 0.572 | +0.003 [-0.006, +0.010] | 0.624 / 0.439 / 0.651 | 0.266 | 1.119 / 1.224 | 0.434 / 0.468 | 1.167 |
-| int8_pc_entropy | 461 | 0.189 | -0.379 [-0.410, -0.354] | 0.128 / 0.227 / 0.211 | 0.065 | 1.116 / 1.152 | 0.434 / 0.448 | 1.164 |
-| int8_pc_entropy_fphead | 459 | 0.420 | -0.148 [-0.174, -0.118] | 0.409 / 0.347 / 0.505 | 0.141 | 1.141 / 1.177 | 0.453 / 0.468 | 1.188 |
-| int8_pc_minmax_s8s8 | 482 | 0.570 | +0.001 [-0.013, +0.011] | 0.616 / 0.443 / 0.650 | 0.261 | 1.295 / 1.332 | 0.657 / 0.673 | 1.344 |
-| int8_pc_minmax_fphead | 459 | 0.567 | -0.002 [-0.009, +0.004] | 0.610 / 0.444 / 0.646 | 0.265 | 1.143 / 1.176 | 0.454 / 0.471 | 1.189 |
-| int8_pc_minmax_ftctrl | 461 | 0.563 | -0.006 [-0.016, +0.003] | 0.632 / 0.431 / 0.626 | 0.263 | 1.117 / 1.148 | 0.436 / 0.449 | 1.164 |
-| int8_pc_minmax_qat | 461 | 0.564 | -0.005 [-0.015, +0.002] | 0.624 / 0.432 / 0.636 | 0.265 | 1.119 / 1.148 | 0.435 / 0.450 | 1.166 |
+| fp32 | 1378 | 0.566 | +0.000 | 0.618 / 0.429 / 0.651 | 0.262 | 1.086 / 1.113 | 0.692 / 0.708 | 1.132 |
+| fp16 | 702 | 0.566 | -0.000 [-0.000, +0.000] | 0.618 / 0.429 / 0.651 | 0.262 | 1.085 / 1.114 | 0.693 / 0.710 | 1.131 |
+| int8_pt_minmax | 420 | 0.558 | -0.007 [-0.019, -0.002] | 0.607 / 0.425 / 0.644 | 0.260 | 1.115 / 1.147 | 0.431 / 0.449 | 1.165 |
+| int8_pc_minmax | 461 | 0.558 | -0.008 [-0.019, -0.002] | 0.612 / 0.416 / 0.646 | 0.261 | 1.122 / 1.155 | 0.434 / 0.447 | 1.171 |
+| int8_pc_pctl | 461 | 0.561 | -0.005 [-0.014, -0.001] | 0.619 / 0.414 / 0.649 | 0.257 | 1.122 / 1.150 | 0.434 / 0.448 | 1.173 |
+| int8_pc_entropy | 461 | 0.169 | -0.397 [-0.426, -0.369] | 0.117 / 0.195 / 0.194 | 0.059 | 1.122 / 1.150 | 0.435 / 0.450 | 1.171 |
+| int8_pc_entropy_fphead | 459 | 0.396 | -0.170 [-0.197, -0.136] | 0.378 / 0.314 / 0.494 | 0.130 | 1.149 / 1.178 | 0.453 / 0.469 | 1.197 |
+| int8_pc_minmax_s8s8 | 482 | 0.563 | -0.003 [-0.018, +0.005] | 0.609 / 0.433 / 0.647 | 0.260 | 1.306 / 1.334 | 0.658 / 0.674 | 1.355 |
+| int8_pc_minmax_fphead | 459 | 0.564 | -0.002 [-0.008, +0.004] | 0.624 / 0.418 / 0.650 | 0.261 | 1.149 / 1.177 | 0.453 / 0.470 | 1.197 |
+| int8_pc_minmax_ftctrl | 461 | 0.571 | +0.005 [-0.006, +0.014] | 0.623 / 0.441 / 0.651 | 0.267 | 1.124 / 1.152 | 0.435 / 0.449 | 1.173 |
+| int8_pc_minmax_qat | 461 | 0.568 | +0.002 [-0.014, +0.011] | 0.620 / 0.441 / 0.642 | 0.265 | 1.123 / 1.152 | 0.435 / 0.469 | 1.172 |
 
-Weight ranges of the BN-folded FP32 model: across its 33 convolutions the median ratio of largest to smallest per-output-channel max|w| is 4.6 (depthwise layers: 9.7); 0.1% of all output channels have a range below 1/16 of their layer's maximum, i.e. would get at most ~8 of the 255 INT8 levels under a single per-tensor scale.
+Weight ranges of the BN-folded FP32 model: across its 33 convolutions the median ratio of largest to smallest per-output-channel max|w| is 4.5 (depthwise layers: 10.0); 0.1% of all output channels have a range below 1/16 of their layer's maximum, i.e. would get at most ~8 of the 255 INT8 levels under a single per-tensor scale.
 
 Recipes:
 
@@ -72,9 +72,9 @@ Both rows start from the deployed FP32 model and fine-tune it for the same numbe
 
 | Fine-tuning | FP32 mAP@0.5 | INT8 mAP@0.5 | INT8 − FP32 |
 |---|---|---|---|
-| none (PTQ of the deployed model) | 0.568 | 0.565 | -0.003 |
-| without fake quantisation (control) | 0.570 | 0.563 | -0.007 |
-| with fake quantisation (QAT) | 0.569 | 0.564 | -0.005 |
+| none (PTQ of the deployed model) | 0.566 | 0.558 | -0.008 |
+| without fake quantisation (control) | 0.570 | 0.571 | +0.001 |
+| with fake quantisation (QAT) | 0.571 | 0.568 | -0.003 |
 
 ### Latency vs. input resolution
 
@@ -82,18 +82,18 @@ Same weights, exported at a larger input (frames tiled from test images). Latenc
 
 | Model | Input | 1T p50 (ms) | 4T p50 (ms) |
 |---|---|---|---|
-| fp32 | 128 | 1.086 | 0.691 |
-| fp32 | 512 | 14.998 | 8.021 |
-| fp16 | 512 | 14.969 | 7.941 |
-| int8 | 512 | 17.410 | 5.572 |
+| fp32 | 128 | 1.086 | 0.692 |
+| fp32 | 512 | 14.742 | 8.021 |
+| fp16 | 512 | 14.709 | 8.044 |
+| int8 | 512 | 17.391 | 5.481 |
 
 ### Where the time goes (1 thread, onnxruntime profiler)
 
 | Operator | fp32_512 | int8_512 |
 |---|---|---|
-| Conv (dense) | 8.18 ms | 15.39 ms |
-| Conv (depthwise) | 4.49 ms | 1.04 ms |
-| Transpose | 2.07 ms | 0.03 ms |
+| Conv (dense) | 8.15 ms | 15.41 ms |
+| Conv (depthwise) | 4.37 ms | 1.04 ms |
+| Transpose | 2.03 ms | 0.03 ms |
 | Resize | 0.22 ms | 0.64 ms |
 | QLinearAdd | — | 0.35 ms |
 | Add | 0.14 ms | — |
@@ -103,16 +103,16 @@ Same weights, exported at a larger input (frames tiled from test images). Latenc
 
 ### Entropy vs. min-max calibration ranges
 
-Entropy calibration narrows the internal activation ranges to a median of 0.25× (minimum 0.13×) of the min-max ranges, and the heatmap output range from 0.85 to 0.21.
+Entropy calibration narrows the internal activation ranges to a median of 0.25× (minimum 0.13×) of the min-max ranges, and the heatmap output range from 0.82 to 0.21.
 
 ### Calibration data (recipe `int8_pc_minmax`)
 
 | Calibration images from | 8 | 32 | 128 | 512 |
 |---|---|---|---|---|
-| target domain | 0.532 | 0.562 | 0.565 | 0.565 |
-| source domain | 0.569 | 0.570 | 0.573 | 0.567 |
+| target domain | 0.519 | 0.563 | 0.567 | 0.562 |
+| source domain | 0.560 | 0.564 | 0.564 | 0.562 |
 
-(FP32 reference: 0.568 mAP@0.5.)
+(FP32 reference: 0.566 mAP@0.5.)
 
 ## Appendix: learning-rate selection
 

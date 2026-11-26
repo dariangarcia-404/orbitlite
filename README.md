@@ -131,46 +131,58 @@ training on the GPU via PyTorch MPS, inference on the CPU via onnxruntime
 ### Export, quantization and latency
 
 Deployed model: synthetic pretrain + fine-tune on all 2,000 target images
-(seed 0). These measurements use the checkpoint from before the
-learning-rate re-tuning (lr 6.25e-5, test mAP 0.568). They were not repeated
-for the re-tuned checkpoint (lr 1.5625e-5, test mAP 0.566), which
-`make all` now exports; the two differ by 0.002 test mAP. Batch 1, input
-1×1×128×128, 1,500 timed runs per setting in three interleaved rounds. "1T"/"4T" = onnxruntime limited to 1 or 4 intra-op threads.
+(seed 0, lr 1.5625e-5). Batch 1, input 1×1×128×128, 1,500 timed runs per
+setting in three interleaved rounds. "1T"/"4T" = onnxruntime limited to 1 or
+4 intra-op threads. Load average (1/5/15 min) was 1.47/2.37/4.82 before the
+benchmark and 2.01/2.03/3.81 after. An earlier run at higher load
+(2.39/5.12/7.51) gave identical accuracy, but INT8 p50s up to 0.13 ms and
+p99s up to 0.38 ms higher (FP32 p50s within 0.02 ms). It was discarded in
+favour of this one.
 
 ![quantization](results/quantization.png)
 
 | Model | Size | mAP@0.5 | Δ vs FP32 [95% CI] | 1T p50 / p99 | 4T p50 / p99 |
 |---|---|---|---|---|---|
-| FP32 | 1,378 KB | 0.568 | — | 1.09 / 1.12 ms | 0.69 / 0.71 ms |
-| FP16 (weights) | 702 KB | 0.571 | +0.002 [−0.000, +0.007] | 1.09 / 1.12 ms | 0.69 / 0.71 ms |
-| INT8 per-channel, min-max | 461 KB | 0.565 | −0.003 [−0.013, +0.001] | 1.11 / 1.15 ms | 0.43 / 0.45 ms |
-| INT8 per-tensor, min-max | 420 KB | 0.575 | +0.006 [−0.005, +0.016] | 1.10 / 1.14 ms | 0.43 / 0.45 ms |
-| INT8 per-channel, entropy | 461 KB | **0.189** | −0.379 [−0.410, −0.354] | 1.12 / 1.16 ms | 0.43 / 0.45 ms |
-| INT8 after QAT | 461 KB | 0.564 | −0.005 [−0.015, +0.002] | 1.12 / 1.15 ms | 0.44 / 0.45 ms |
+| FP32 | 1,378 KB | 0.566 | — | 1.09 / 1.11 ms | 0.69 / 0.71 ms |
+| FP16 (weights) | 702 KB | 0.566 | −0.000 [−0.000, +0.000] | 1.09 / 1.11 ms | 0.69 / 0.71 ms |
+| INT8 per-channel, min-max | 461 KB | 0.558 | −0.008 [−0.019, −0.002] | 1.12 / 1.16 ms | 0.43 / 0.45 ms |
+| INT8 per-tensor, min-max | 420 KB | 0.558 | −0.007 [−0.019, −0.002] | 1.12 / 1.15 ms | 0.43 / 0.45 ms |
+| INT8 per-channel, min-max, FP32 output convs | 459 KB | 0.564 | −0.002 [−0.008, +0.004] | 1.15 / 1.18 ms | 0.45 / 0.47 ms |
+| INT8 per-channel, entropy | 461 KB | **0.169** | −0.397 [−0.426, −0.369] | 1.12 / 1.15 ms | 0.44 / 0.45 ms |
+| INT8 after QAT | 461 KB | 0.568 | +0.002 [−0.014, +0.011] | 1.12 / 1.15 ms | 0.44 / 0.47 ms |
 
 The full table (11 variants, per-class AP, mAP@0.5:0.95, end-to-end time
 including decoding, the calibration study and a 512×512 resolution run) is in
 [`results/report.md`](results/report.md). The main findings:
 
-* **INT8 is free in accuracy here, with sensible calibration.** Per-channel
-  min-max INT8 is within −0.003 mAP of FP32 (the 95% interval includes zero)
-  at a third of the file size.
+* **INT8 costs a little accuracy here, mostly in the output layers.**
+  Per-channel min-max INT8 loses 0.008 mAP (1.4% relative), and the 95%
+  interval [−0.019, −0.002] excludes zero. It does so at a third of the file
+  size. With the earlier, less well-tuned checkpoint the loss was 0.003, with
+  an interval that included zero, and this README called INT8 "free". That no
+  longer holds. Keeping the output convolutions and sigmoid in FP32 brings
+  the loss back to 0.002 (interval includes zero) for 0.02–0.03 ms more
+  latency. Percentile calibration is in between (−0.005 [−0.014, −0.001]).
 * **INT8 helps latency only with threads.** At 4 threads INT8 is 1.6× faster
   than FP32 (0.43 vs. 0.69 ms). On a single thread it is slightly *slower*
-  (1.11 vs. 1.09 ms), and at 512×512 likewise (17.4 vs. 15.0 ms on 1 thread;
-  5.6 vs. 8.0 ms on 4). The onnxruntime profiler shows why: at 512×512 the
-  INT8 depthwise convolutions take 1.0 ms vs. 4.5 ms in FP32, but the dense
+  (1.12 vs. 1.09 ms), and at 512×512 likewise (17.4 vs. 14.7 ms on 1 thread;
+  5.5 vs. 8.0 ms on 4). The onnxruntime profiler shows why: at 512×512 the
+  INT8 depthwise convolutions take 1.0 ms vs. 4.4 ms in FP32, but the dense
   INT8 convolutions take 15.4 ms vs. 8.2 ms, and the stride-4 neck and heads
   (3×3, 64 channels) are dense. The balance depends on the CPU's SIMD and
   integer dot-product support and on the runtime's kernels; on an embedded
   Cortex-A board it may well differ. The Linux run below shows how much.
-* **On Linux/aarch64 the picture flips.** The same ONNX files, test set,
-  bench command and onnxruntime 1.32 were run in a Linux arm64 container (a
-  6-vCPU VM on the same machine; [`results/bench-linux-arm64.json`](results/bench-linux-arm64.json)).
-  mAP is identical to the macOS run, but FP32 is much slower there and INT8
-  wins at every thread count:
+* **On Linux/aarch64 the picture flips.** This run was measured on the
+  *previous* checkpoint (`runs/finetune_lr_v1`, fine-tuned with lr 6.25e-5).
+  It has the same architecture and graph, so latency should carry over, but
+  it was not repeated for the current model. Those ONNX files, the test set,
+  the bench command and onnxruntime 1.32 were run in a Linux arm64 container
+  (a 6-vCPU VM on the same machine;
+  [`results/bench-linux-arm64.json`](results/bench-linux-arm64.json)). mAP
+  was identical to the macOS run of the same files, but FP32 is much slower
+  there and INT8 wins at every thread count:
 
-  | Linux aarch64 | FP32 | INT8 per-channel, min-max | Speedup |
+  | Linux aarch64, previous checkpoint | FP32 | INT8 per-channel, min-max | Speedup |
   |---|---|---|---|
   | 1T p50 / p99 | 8.43 / 13.92 ms | 3.52 / 4.26 ms | 2.4× |
   | 4T p50 / p99 | 2.98 / 4.03 ms | 1.16 / 1.69 ms | 2.6× |
@@ -183,11 +195,14 @@ including decoding, the calibration study and a 512×512 resolution run) is in
 * **FP16 is a storage format on this path.** For this graph, onnxruntime's CPU
   provider inserts casts around the FP16 convolutions and constant-folds the
   weights back to FP32 (visible in the optimized graph): half the file size,
-  identical latency. FP16 pays off on GPUs/TensorRT, not here.
-* **QAT did not help, because there was nothing to recover.** Fine-tuning with
-  fake quantization and the same fine-tuning without it both end within
-  0.007 mAP of their own float weights. QAT is in the pipeline for models
-  where PTQ does lose accuracy.
+  identical latency and the same mAP. FP16 pays off on GPUs/TensorRT, not here.
+* **QAT did not beat its control.** Both runs fine-tune the deployed model
+  for 1,000 more steps; only the QAT run uses fake quantization. Each run's
+  INT8 model ends close to its own float weights: −0.003 with QAT, +0.001
+  without. That is much less than the 0.008 lost by plain PTQ. So extra
+  fine-tuning closed the INT8 gap here, and fake quantization added nothing
+  on top. Why plain fine-tuning helps INT8 was not isolated. It also raised
+  the float model (0.566 → 0.570–0.571).
 
 ## Design decisions
 
@@ -246,14 +261,15 @@ the target or the synthetic domain.
 thresholds that minimise the information lost for the *bulk* of each
 activation histogram. In these frames the bulk is dark sky and the objects
 are the tail, so it clipped the backbone activations to a median of 1/4 of
-their observed range (as little as 1/8) and the heatmap output from 0.85 to
+their observed range (as little as 1/8) and the heatmap output from 0.82 to
 0.21 — every confident detection saturated at the same score, so the ranking
-that AP depends on was lost. mAP fell from 0.568 to 0.189. Keeping the output
-layers in FP32 recovers part of it (0.420); the rest is the clipped backbone.
-Percentile (99.999th) and min-max calibration are both fine. Two smaller
-points from the calibration study: 8 calibration frames cost 0.036 mAP, 32 or
-more are enough; and calibrating on synthetic frames worked as well as on
-target frames for this model.
+that AP depends on was lost. mAP fell from 0.566 to 0.169. Keeping the output
+layers in FP32 recovers part of it (0.396); the rest is the clipped backbone.
+Percentile (99.999th) and min-max calibration lose under 0.01 (above). Two
+smaller points from the calibration study: 8 target calibration frames cost
+0.047 mAP, 32 or more are enough; and calibrating on synthetic frames worked
+about as well as on target frames for this model (0.560–0.564 vs.
+0.519–0.567).
 
 One onnxruntime detail: `quantize_static` does not pass histogram-size options
 to the entropy calibrator, whose defaults (128 histogram bins, 128 quantized
@@ -263,9 +279,9 @@ calibration then silently produces a model byte-identical to min-max.
 a test checks the two recipes differ.
 
 **Per-tensor vs. per-channel, measured.** In this model per-tensor weights did
-not hurt (0.575 vs. 0.565, within noise). The weight statistics explain why:
+not hurt (0.558 vs. 0.558). The weight statistics explain why:
 after BN folding the median ratio of largest to smallest per-channel range is
-4.6 (9.7 in depthwise layers), and only 0.1% of channels fall below 1/16 of
+4.5 (10.0 in depthwise layers), and only 0.1% of channels fall below 1/16 of
 their layer's maximum. Per-channel stays the default because it costs nothing
 and models with wider spreads exist; it is not what made INT8 work here.
 
@@ -301,7 +317,8 @@ when `tensorrt` is not importable.
   Cortex-A-class board are likely several times higher, and the INT8 vs FP32
   ratio depends heavily on the CPU's integer dot-product support and the
   runtime build: on the same chip it is 1.6× at 4 threads under macOS and
-  2.6× under Linux/aarch64 in a VM. Neither is a measurement on a real board.
+  2.6× under Linux/aarch64 in a VM (the latter measured on the previous
+  checkpoint). Neither is a measurement on a real board.
 * **Latency is noisy on a shared machine.** Measurements interleave models in
   several rounds and record the load average before and after (see
   `results/bench.json`), but other processes were running.
