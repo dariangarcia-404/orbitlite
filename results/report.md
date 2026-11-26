@@ -15,22 +15,22 @@ Reference upper bound: the same architecture trained from scratch on 20,000 labe
 
 ## 2. Data efficiency
 
-Each run: 3000 steps, batch 64, cosine schedule, same augmentation. Learning rates (chosen on a validation split): scratch 0.016, synthetic_finetune 6.25e-05, synthetic_mixed 6.25e-05. Seeds: [0, 1, 2]. Zero-label point (synthetic model, no fine-tuning): mAP@0.5 = 0.459.
+Each run: 3000 steps, batch 64, cosine schedule, same augmentation. Learning rates (chosen on a validation split): scratch 0.064, synthetic_finetune 1.5625e-05, synthetic_mixed 6.25e-05. Seeds: [0, 1, 2]. Zero-label point (synthetic model, no fine-tuning): mAP@0.5 = 0.459.
 
 ![data efficiency](data_efficiency.png)
 
 | Labelled target images | From scratch, target labels only | Synthetic pretrain, fine-tune on target | Synthetic pretrain, fine-tune on target + synthetic mix |
 |---|---|---|---|
-| 20 (1%) | 0.037 ± 0.014 | 0.356 ± 0.031 | 0.512 ± 0.010 |
-| 40 (2%) | 0.065 ± 0.012 | 0.400 ± 0.016 | 0.525 ± 0.009 |
-| 100 (5%) | 0.119 ± 0.010 | 0.482 ± 0.018 | 0.541 ± 0.009 |
-| 200 (10%) | 0.179 ± 0.017 | 0.526 ± 0.018 | 0.551 ± 0.010 |
-| 500 (25%) | 0.270 ± 0.005 | 0.554 ± 0.005 | 0.555 ± 0.007 |
-| 1000 (50%) | 0.385 ± 0.012 | 0.568 ± 0.005 | 0.558 ± 0.005 |
-| 2000 (100%) | 0.476 ± 0.004 | 0.571 ± 0.002 | 0.558 ± 0.003 |
+| 20 (1%) | 0.038 ± 0.012 | 0.445 ± 0.040 | 0.512 ± 0.010 |
+| 40 (2%) | 0.074 ± 0.005 | 0.499 ± 0.024 | 0.525 ± 0.009 |
+| 100 (5%) | 0.123 ± 0.004 | 0.546 ± 0.012 | 0.541 ± 0.009 |
+| 200 (10%) | 0.187 ± 0.008 | 0.561 ± 0.009 | 0.551 ± 0.010 |
+| 500 (25%) | 0.281 ± 0.016 | 0.566 ± 0.003 | 0.555 ± 0.007 |
+| 1000 (50%) | 0.399 ± 0.014 | 0.567 ± 0.001 | 0.558 ± 0.005 |
+| 2000 (100%) | 0.474 ± 0.009 | 0.566 ± 0.001 | 0.558 ± 0.003 |
 
-* **Synthetic pretrain, fine-tune on target** matches the from-scratch model trained on all 2000 labelled images (mean mAP@0.5 0.476) with **100 labelled images (5%)**.
-* **Synthetic pretrain, fine-tune on target + synthetic mix** matches the from-scratch model trained on all 2000 labelled images (mean mAP@0.5 0.476) with **20 labelled images (1%)**.
+* **Synthetic pretrain, fine-tune on target** matches the from-scratch model trained on all 2000 labelled images (mean mAP@0.5 0.474) with **40 labelled images (2%)**.
+* **Synthetic pretrain, fine-tune on target + synthetic mix** matches the from-scratch model trained on all 2000 labelled images (mean mAP@0.5 0.474) with **20 labelled images (1%)**.
 
 ## 3. Export, quantisation and CPU latency
 
@@ -116,27 +116,36 @@ Entropy calibration narrows the internal activation ranges to a median of 0.25×
 
 ## Appendix: learning-rate selection
 
-Validation split: the last 500 images of the target pool (fixed permutation); training subsets are drawn from the rest. One seed. The learning rate with the best mean validation mAP@0.5 over both sizes was used for the data-efficiency runs.
+Validation split: the last 500 images of the target pool (fixed permutation); training subsets are drawn from the rest. One seed. The learning rate with the best mean validation mAP@0.5 over both sizes (bold) was used for the data-efficiency runs. For every arm the selected value is interior to its grid (it has a worse neighbour on both sides).
 
-| Arm | lr | val mAP@0.5, n=75 | val mAP@0.5, n=1500 |
-|---|---|---|---|
-| scratch | 0.001 | 0.093 | 0.404 |
-| scratch | 0.002 | 0.116 | 0.439 |
-| scratch | 0.004 | 0.106 | 0.453 |
-| scratch | 0.008 | 0.106 | 0.480 |
-| scratch | 0.016 | 0.100 | 0.502 |
-| synthetic_finetune | 6.25e-05 | 0.417 | 0.592 |
-| synthetic_finetune | 0.000125 | 0.361 | 0.589 |
-| synthetic_finetune | 0.00025 | 0.333 | 0.571 |
-| synthetic_finetune | 0.0005 | 0.320 | 0.543 |
-| synthetic_finetune | 0.001 | 0.316 | 0.529 |
-| synthetic_finetune | 0.002 | 0.295 | 0.523 |
-| synthetic_mixed | 6.25e-05 | 0.547 | 0.584 |
-| synthetic_mixed | 0.000125 | 0.530 | 0.594 |
-| synthetic_mixed | 0.00025 | 0.512 | 0.594 |
-| synthetic_mixed | 0.0005 | 0.479 | 0.596 |
-| synthetic_mixed | 0.001 | 0.477 | 0.583 |
-| synthetic_mixed | 0.002 | 0.435 | 0.585 |
+| Arm | lr | val mAP@0.5, n=75 | val mAP@0.5, n=1500 | mean |
+|---|---|---|---|---|
+| scratch | 0.001 | 0.093 | 0.404 | 0.249 |
+| scratch | 0.002 | 0.116 | 0.439 | 0.277 |
+| scratch | 0.004 | 0.106 | 0.453 | 0.279 |
+| scratch | 0.008 | 0.106 | 0.480 | 0.293 |
+| scratch | 0.016 | 0.100 | 0.502 | 0.301 |
+| scratch | 0.032 | 0.122 | 0.485 | 0.303 |
+| scratch | **0.064** | 0.135 | 0.474 | 0.305 |
+| scratch | 0.128 | 0.105 | 0.488 | 0.297 |
+| synthetic_finetune | 7.8125e-06 | 0.535 | 0.572 | 0.553 |
+| synthetic_finetune | **1.5625e-05** | 0.525 | 0.588 | 0.557 |
+| synthetic_finetune | 3.125e-05 | 0.476 | 0.596 | 0.536 |
+| synthetic_finetune | 6.25e-05 | 0.417 | 0.592 | 0.505 |
+| synthetic_finetune | 0.000125 | 0.361 | 0.589 | 0.475 |
+| synthetic_finetune | 0.00025 | 0.333 | 0.571 | 0.452 |
+| synthetic_finetune | 0.0005 | 0.320 | 0.543 | 0.432 |
+| synthetic_finetune | 0.001 | 0.316 | 0.529 | 0.423 |
+| synthetic_finetune | 0.002 | 0.295 | 0.523 | 0.409 |
+| synthetic_mixed | 7.8125e-06 | 0.540 | 0.565 | 0.553 |
+| synthetic_mixed | 1.5625e-05 | 0.546 | 0.571 | 0.559 |
+| synthetic_mixed | 3.125e-05 | 0.548 | 0.579 | 0.564 |
+| synthetic_mixed | **6.25e-05** | 0.547 | 0.584 | 0.566 |
+| synthetic_mixed | 0.000125 | 0.530 | 0.594 | 0.562 |
+| synthetic_mixed | 0.00025 | 0.512 | 0.594 | 0.553 |
+| synthetic_mixed | 0.0005 | 0.479 | 0.596 | 0.537 |
+| synthetic_mixed | 0.001 | 0.477 | 0.583 | 0.530 |
+| synthetic_mixed | 0.002 | 0.435 | 0.585 | 0.510 |
 
 ## Samples
 
