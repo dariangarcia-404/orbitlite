@@ -5,7 +5,13 @@ import pytest
 from orbitlite.bench import latency, make_session, predict_onnx, tile_images
 from orbitlite.centernet import decode_numpy
 from orbitlite.export import export_onnx, torch_reference
-from orbitlite.quantize import RECIPES_BY_NAME, convert_fp16, head_output_nodes, quantize_int8
+from orbitlite.quantize import (
+    RECIPES_BY_NAME,
+    convert_fp16,
+    head_output_nodes,
+    quantize_int8,
+    weight_range_stats,
+)
 
 
 @pytest.fixture
@@ -38,7 +44,7 @@ def test_int8_and_fp16_pipeline(fp32, tmp_path, images):
     assert len(head_output_nodes(fp32)) == 4  # 3 output convs + sigmoid
     out16 = convert_fp16(fp32, tmp_path / "fp16.onnx")
     ref = make_session(fp32).run(None, {"image": images[:1, None].astype(np.float32) / 255})
-    for name in ("int8_pc_minmax", "int8_pt_minmax", "int8_pc_minmax_fphead"):
+    for name in ("int8_pc_minmax", "int8_pt_minmax", "int8_pc_minmax_fphead", "int8_pc_minmax_s8s8"):
         p = quantize_int8(fp32, tmp_path / f"{name}.onnx", images[:8], RECIPES_BY_NAME[name])
         ops = [n.op_type for n in onnx.load(str(p)).graph.node]
         assert "QuantizeLinear" in ops and "DequantizeLinear" in ops
@@ -79,3 +85,11 @@ def test_qat_wrappers_roundtrip(model):
     # fake-quantised and float outputs differ, but only by quantisation noise
     for a, b in zip(fq, plain):
         assert 0 < (a - b).abs().max() < 0.5 * b.abs().max() + 1
+
+
+def test_weight_range_stats(fp32):
+    st = weight_range_stats(fp32)
+    assert st["n_conv"] == 33
+    assert st["median_max_over_min"] >= 1.0
+    assert 0.0 <= st["frac_channels_below_1_16"] <= 1.0
+    assert any(layer["depthwise"] for layer in st["layers"])
