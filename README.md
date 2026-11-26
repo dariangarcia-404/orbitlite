@@ -143,7 +143,23 @@ including decoding, the calibration study and a 512×512 resolution run) is in
   INT8 convolutions take 15.4 ms vs. 8.2 ms, and the stride-4 neck and heads
   (3×3, 64 channels) are dense. The balance depends on the CPU's SIMD and
   integer dot-product support and on the runtime's kernels; on an embedded
-  Cortex-A board it may well differ, but that is not measured here.
+  Cortex-A board it may well differ. The Linux run below shows how much.
+* **On Linux/aarch64 the picture flips.** The same ONNX files, test set,
+  bench command and onnxruntime 1.32 were run in a Linux arm64 container (a
+  6-vCPU VM on the same machine; [`results/bench-linux-arm64.json`](results/bench-linux-arm64.json)).
+  mAP is identical to the macOS run, but FP32 is much slower there and INT8
+  wins at every thread count:
+
+  | Linux aarch64 | FP32 | INT8 per-channel, min-max | Speedup |
+  |---|---|---|---|
+  | 1T p50 / p99 | 8.43 / 13.92 ms | 3.52 / 4.26 ms | 2.4× |
+  | 4T p50 / p99 | 2.98 / 4.03 ms | 1.16 / 1.69 ms | 2.6× |
+
+  At 512×512 the dense convolutions take 154 ms in FP32 and 48 ms in INT8,
+  the reverse of macOS. The likely cause is that the macOS onnxruntime build
+  reaches faster FP32 GEMM kernels than the Linux arm64 build; this was not
+  isolated further. The lesson stands either way: benchmark on the target OS
+  and runtime build, not just the target ISA.
 * **FP16 is a storage format on this path.** For this graph, onnxruntime's CPU
   provider inserts casts around the FP16 convolutions and constant-folds the
   weights back to FP32 (visible in the optimized graph): half the file size,
@@ -263,8 +279,9 @@ when `tensorrt` is not importable.
 * **CPU latency on an Apple M5 Max is not embedded latency.** The thread limit
   emulates a small core budget, not a small core. Absolute numbers on a
   Cortex-A-class board are likely several times higher, and the INT8 vs FP32
-  ratio depends heavily on the CPU's integer dot-product support. The ratios
-  here are specific to this machine and onnxruntime version.
+  ratio depends heavily on the CPU's integer dot-product support and the
+  runtime build: on the same chip it is 1.6× at 4 threads under macOS and
+  2.6× under Linux/aarch64 in a VM. Neither is a measurement on a real board.
 * **Latency is noisy on a shared machine.** Measurements interleave models in
   several rounds and record the load average before and after (see
   `results/bench.json`), but other processes were running.
