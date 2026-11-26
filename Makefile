@@ -24,8 +24,9 @@ oracle:
 # learning-rate selection on a validation split of the target pool (never the test set)
 pilot:
 	$(RUN) experiment --holdout 500 --fractions 0.05 1.0 --seeds 0 --jobs $(JOBS) \
-		--lr-grid scratch=1e-3,2e-3,4e-3,8e-3,1.6e-2 synthetic_finetune=6.25e-5,1.25e-4,2.5e-4,5e-4,1e-3,2e-3 \
-		synthetic_mixed=6.25e-5,1.25e-4,2.5e-4,5e-4,1e-3,2e-3 --out results/pilot.json
+		--lr-grid scratch=1e-3,2e-3,4e-3,8e-3,1.6e-2,3.2e-2,6.4e-2,1.28e-1 \
+		synthetic_finetune=7.8125e-6,1.5625e-5,3.125e-5,6.25e-5,1.25e-4,2.5e-4,5e-4,1e-3,2e-3 \
+		synthetic_mixed=7.8125e-6,1.5625e-5,3.125e-5,6.25e-5,1.25e-4,2.5e-4,5e-4,1e-3,2e-3 --out results/pilot.json
 
 experiment:
 	$(RUN) experiment --jobs $(JOBS)
