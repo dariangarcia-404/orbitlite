@@ -23,3 +23,24 @@ def test_cli_generate_single_split(tmp_path):
     out = tmp_path / "x.npz"
     main(["generate", "--domain", "target", "--n", "5", "--seed", "1", "--out", str(out), "--workers", "1"])
     assert len(load(out)) == 5
+
+
+def test_train_with_synthetic_replay():
+    real = generate("target", 6, seed=1, workers=1)
+    synth = generate("source", 10, seed=2, workers=1)
+    cfg = TrainConfig(steps=2, batch_size=4, device="cpu", log_every=1, replay_fraction=0.5)
+    _, info = train(real, cfg, replay=synth, log=lambda *_: None)
+    assert np.isfinite(info["history"][-1]["loss"])
+
+
+def test_experiment_subsets_are_nested():
+    from orbitlite.experiment import ExperimentConfig, _split
+
+    pool = generate("target", 40, seed=3, workers=1)
+    cfg = ExperimentConfig(holdout=10)
+    small, val = _split(cfg, pool, 0, 0.25)
+    large, val2 = _split(cfg, pool, 0, 0.5)
+    assert len(val) == 10 and np.array_equal(val.images, val2.images)
+    small_set = {img.tobytes() for img in small.images}
+    assert small_set <= {img.tobytes() for img in large.images}
+    assert not small_set & {img.tobytes() for img in val.images}

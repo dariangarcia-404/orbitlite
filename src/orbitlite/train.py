@@ -40,6 +40,7 @@ class TrainConfig:
     device: str = "auto"
     log_every: int = 200
     augment: bool = True
+    replay_fraction: float = 0.5
 
 
 # --------------------------------------------------------------------------- #
@@ -137,7 +138,10 @@ def train(
     cfg: TrainConfig,
     init: OrbitNet | None = None,
     log=print,
+    replay: Dataset | None = None,
 ) -> tuple[OrbitNet, dict]:
+    """Train on `ds`. If `replay` is given, `cfg.replay_fraction` of every batch is
+    drawn from it instead (e.g. synthetic data mixed into a small real set)."""
     device = pick_device(cfg.device)
     torch.manual_seed(cfg.seed)
     gen = torch.Generator().manual_seed(cfg.seed)
@@ -145,6 +149,12 @@ def train(
     model = model.to(device).train()
     imgs, tgts = _to_device(ds, device)
     n = len(ds)
+    n_rep = round(cfg.replay_fraction * cfg.batch_size) if replay is not None else 0
+    if n_rep:
+        r_imgs, r_tgts = _to_device(replay, device)
+        m = max(tgts.shape[1], r_tgts.shape[1])
+        tgts = torch.nn.functional.pad(tgts, (0, 0, 0, m - tgts.shape[1]), value=-1)
+        r_tgts = torch.nn.functional.pad(r_tgts, (0, 0, 0, m - r_tgts.shape[1]), value=-1)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
 
     def lr_at(step: int) -> float:
@@ -159,9 +169,13 @@ def train(
     for step in range(cfg.steps):
         for g in opt.param_groups:
             g["lr"] = lr_at(step)
-        idx = torch.randint(0, n, (cfg.batch_size,), generator=gen).to(device)
+        idx = torch.randint(0, n, (cfg.batch_size - n_rep,), generator=gen).to(device)
         x = imgs[idx].float() / 255.0
         t = tgts[idx]
+        if n_rep:
+            ridx = torch.randint(0, len(replay), (n_rep,), generator=gen).to(device)
+            x = torch.cat([x, r_imgs[ridx].float() / 255.0])
+            t = torch.cat([t, r_tgts[ridx]])
         if cfg.augment:
             x, t = augment(x, t, gen)
         out = model(x)

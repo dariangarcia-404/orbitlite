@@ -62,15 +62,25 @@ def cmd_train(a: argparse.Namespace) -> None:
     print(f"saved {a.out}")
 
 
-def cmd_experiment(a: argparse.Namespace) -> None:
-    from .experiment import ExperimentConfig, run
+def _parse_lr(items: list[str] | None, many: bool) -> dict:
+    out: dict = {}
+    for it in items or []:
+        arm, vals = it.split("=", 1)
+        v = [float(x) for x in vals.split(",")]
+        out[arm] = v if many else v[0]
+    return out
 
-    cfg = ExperimentConfig(pool=a.pool, test=a.test, pretrained=a.pretrained, out=a.out,
-                           fractions=tuple(a.fractions), seeds=tuple(a.seeds), steps=a.steps,
-                           lr=a.lr, jobs=a.jobs, device=a.device, save_dir=a.save_dir)
-    out = run(cfg)
+
+def cmd_experiment(a: argparse.Namespace) -> None:
+    from .experiment import DEFAULT_LR, ExperimentConfig, run
+
+    cfg = ExperimentConfig(pool=a.pool, test=a.test, synthetic=a.synthetic, pretrained=a.pretrained, out=a.out,
+                           arms=tuple(a.arms), fractions=tuple(a.fractions), seeds=tuple(a.seeds),
+                           steps=a.steps, lr={**DEFAULT_LR, **_parse_lr(a.lr, False)}, holdout=a.holdout,
+                           jobs=a.jobs, device=a.device, save_dir=a.save_dir)
+    out = run(cfg, lr_grid=_parse_lr(a.lr_grid, True) or None)
     for row in out["summary"]:
-        print(f"{row['arm']:18s} frac={row['fraction']:<5g} n={row['n_images']:<5d} "
+        print(f"{row['arm']:18s} lr={row['lr']:<7g} frac={row['fraction']:<5g} n={row['n_images']:<5d} "
               f"mAP50={row['map50_mean']:.3f} ± {row['map50_std']:.3f}")
 
 
@@ -124,7 +134,7 @@ def cmd_quantize(a: argparse.Namespace) -> None:
 
 
 def cmd_bench(a: argparse.Namespace) -> None:
-    from .bench import accuracy, file_size_kb, latency, machine_info, tile_images
+    from .bench import accuracy, file_size_kb, latency_interleaved, machine_info, tile_images
     from .data import load
     from .quantize import RECIPES_BY_NAME
 
@@ -132,26 +142,34 @@ def cmd_bench(a: argparse.Namespace) -> None:
     models_dir = Path(a.models)
     order = ["fp32", "fp16", *RECIPES_BY_NAME]
     paths = sorted(models_dir.glob("*.onnx"), key=lambda p: order.index(p.stem) if p.stem in order else 99)
-    out = {"machine": machine_info(), "test_set": a.test, "n_test_images": len(test), "models": []}
+    out = {"machine": machine_info(), "test_set": a.test, "n_test_images": len(test),
+           "latency_protocol": {"iters": a.iters, "rounds": a.rounds, "threads": a.threads}, "models": []}
+    print(f"machine: {out['machine']}")
+    t0 = time.time()
+    lat = latency_interleaved(paths, test.images, a.threads, a.iters, a.rounds)
+    print(f"latency measured in {time.time() - t0:.0f}s")
     for p in paths:
-        t0 = time.time()
         acc = accuracy(p, test)
         row = {"name": p.stem, "size_kb": file_size_kb(p), **acc,
                "recipe": RECIPES_BY_NAME[p.stem].__dict__ if p.stem in RECIPES_BY_NAME else None,
-               "latency": [latency(p, test.images, t, iters=a.iters) for t in a.threads]}
+               "latency": [lat[(str(p), t)] for t in a.threads]}
         out["models"].append(row)
-        lat = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.2f}ms p99={d['p99_ms']:.2f}ms" for d in row["latency"])
+        ls = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.3f}ms p99={d['p99_ms']:.3f}ms" for d in row["latency"])
         print(f"{p.stem:24s} {row['size_kb']:8.1f} KB  mAP50={acc['map50']:.4f}  "
-              f"mAP50:95={acc['map50_95']:.4f}  {lat}  ({time.time() - t0:.0f}s)")
+              f"mAP50:95={acc['map50_95']:.4f}  {ls}")
     # resolution scaling (latency only): larger frames built by tiling test images
-    for p in sorted((models_dir / "scaling").glob("*.onnx")):
-        size = int(p.stem.rsplit("_", 1)[1])
-        frames = tile_images(test.images[:256], size // test.images.shape[1])
-        row = {"name": p.stem, "image_size": size, "size_kb": file_size_kb(p),
-               "latency": [latency(p, frames, t, warmup=10, iters=max(50, a.iters // 5)) for t in a.threads]}
-        out.setdefault("scaling", []).append(row)
-        lat = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.2f}ms" for d in row["latency"])
-        print(f"scaling {p.stem:22s} {lat}")
+    scaling = sorted((models_dir / "scaling").glob("*.onnx"))
+    if scaling:
+        size = int(scaling[0].stem.rsplit("_", 1)[1])
+        frames = tile_images(test.images[:1024], size // test.images.shape[1])
+        lat = latency_interleaved(scaling, frames, a.threads, max(60, a.iters // 5), a.rounds, warmup=10)
+        out["scaling"] = []
+        for p in scaling:
+            row = {"name": p.stem, "image_size": int(p.stem.rsplit("_", 1)[1]), "size_kb": file_size_kb(p),
+                   "latency": [lat[(str(p), t)] for t in a.threads]}
+            out["scaling"].append(row)
+            ls = "  ".join(f"{d['threads']}T p50={d['p50_ms']:.2f}ms" for d in row["latency"])
+            print(f"scaling {p.stem:22s} {ls}")
     study = sorted((models_dir / "calib_study").glob("*.onnx"))
     if study:
         out["calib_study"] = []
@@ -160,6 +178,7 @@ def cmd_bench(a: argparse.Namespace) -> None:
             _, dom, n = p.stem.split("_")
             out["calib_study"].append({"domain": dom, "n_calib": int(n), **acc})
             print(f"calib {dom:6s} n={n:4s}  mAP50={acc['map50']:.4f}")
+    out["machine"]["load_avg_after"] = machine_info()["load_avg_1_5_15"]
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(out, indent=2))
     print(f"wrote {a.out}")
@@ -211,19 +230,24 @@ def build_parser() -> argparse.ArgumentParser:
     e = sub.add_parser("experiment", help="data-efficiency sweep")
     e.add_argument("--pool", default="data/target_pool.npz")
     e.add_argument("--test", default="data/target_test.npz")
+    e.add_argument("--synthetic", default="data/source_train.npz", help="replay data for synthetic_mixed")
     e.add_argument("--pretrained", default="runs/pretrain.pt")
     e.add_argument("--out", default="results/data_efficiency.json")
     e.add_argument("--save-dir", default="runs/finetune")
+    e.add_argument("--arms", nargs="+", default=["scratch", "synthetic_finetune", "synthetic_mixed"])
     e.add_argument("--fractions", type=float, nargs="+", default=[0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0])
     e.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
-    e.add_argument("--steps", type=int, default=1500)
-    e.add_argument("--lr", type=float, default=1e-3)
-    e.add_argument("--jobs", type=int, default=2)
+    e.add_argument("--steps", type=int, default=3000)
+    e.add_argument("--lr", nargs="*", help="per-arm learning rate, e.g. scratch=2e-3")
+    e.add_argument("--lr-grid", nargs="*", help="pilot mode: arm=lr1,lr2 ... runs every value")
+    e.add_argument("--holdout", type=int, default=0,
+                   help="evaluate on the last N pool images (validation) instead of the test set")
+    e.add_argument("--jobs", type=int, default=3)
     e.add_argument("--device", default="auto")
     e.set_defaults(func=cmd_experiment)
 
     x = sub.add_parser("export", help="checkpoint -> ONNX")
-    x.add_argument("--ckpt", default="runs/finetune/synthetic_pretrain_f1_s0.pt")
+    x.add_argument("--ckpt", default="runs/finetune/synthetic_mixed_f1_s0.pt")
     x.add_argument("--out", default="runs/onnx/fp32.onnx")
     x.add_argument("--image-size", type=int, default=128)
     x.add_argument("--scaling-sizes", type=int, nargs="*", default=[512],
@@ -244,7 +268,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--models", default="runs/onnx")
     b.add_argument("--test", default="data/target_test.npz")
     b.add_argument("--threads", type=int, nargs="+", default=[1, 4])
-    b.add_argument("--iters", type=int, default=1000)
+    b.add_argument("--iters", type=int, default=1500, help="timed runs per model/thread setting")
+    b.add_argument("--rounds", type=int, default=3, help="interleaved measurement rounds")
     b.add_argument("--out", default="results/bench.json")
     b.set_defaults(func=cmd_bench)
 

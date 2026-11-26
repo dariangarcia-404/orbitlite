@@ -21,8 +21,11 @@ from . import CLASSES
 BLUE, ORANGE, AQUA, GREY = "#2a78d6", "#eb6834", "#1baf7a", "#8a8984"
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 BOX_COLORS = [(57, 135, 229), (235, 104, 52), (27, 175, 122)]  # per class
-ARM_LABEL = {"scratch": "From scratch (target labels only)",
-             "synthetic_pretrain": "Synthetic pretraining + fine-tune"}
+ARMS = ("scratch", "synthetic_finetune", "synthetic_mixed")
+ARM_LABEL = {"scratch": "From scratch, target labels only",
+             "synthetic_finetune": "Synthetic pretrain, fine-tune on target",
+             "synthetic_mixed": "Synthetic pretrain, fine-tune on target + synthetic mix"}
+ARM_STYLE = {"scratch": (ORANGE, "s"), "synthetic_finetune": (AQUA, "^"), "synthetic_mixed": (BLUE, "o")}
 
 
 def _style(ax) -> None:
@@ -45,8 +48,11 @@ def _load(path: Path) -> dict | None:
 def chart_data_efficiency(de: dict, out: Path) -> None:
     fig, ax = plt.subplots(figsize=(7.2, 4.4), dpi=150)
     _style(ax)
-    for arm, color, marker in (("scratch", ORANGE, "s"), ("synthetic_pretrain", BLUE, "o")):
+    for arm in ARMS:
+        color, marker = ARM_STYLE[arm]
         rows = [r for r in de["summary"] if r["arm"] == arm]
+        if not rows:
+            continue
         x = np.array([r["n_images"] for r in rows])
         m = np.array([r["map50_mean"] for r in rows])
         s = np.array([r["map50_std"] for r in rows])
@@ -65,7 +71,8 @@ def chart_data_efficiency(de: dict, out: Path) -> None:
     ax.minorticks_off()
     ax.set_xlabel("Labelled target-domain training images (log scale)", color=INK2)
     ax.set_ylabel("mAP@0.5 on held-out target test set", color=INK2)
-    ax.set_ylim(0, 1)
+    top = max(r["map50_mean"] + r["map50_std"] for r in de["summary"])
+    ax.set_ylim(0, min(1.0, top * 1.15 + 0.05))
     n_seeds = de["summary"][0]["n_seeds"]
     ax.set_title(f"Data efficiency (mean ± std over {n_seeds} seeds)", color=INK, fontsize=11, loc="left")
     ax.legend(frameon=False, fontsize=9, loc="lower right")
@@ -191,31 +198,34 @@ def build_report(results: Path, data_dir: Path, runs: Path) -> Path:
     if de:
         chart_data_efficiency(de, results / "data_efficiency.png")
         cfg = de["config"]
+        arms = [a for a in ARMS if any(r["arm"] == a for r in de["summary"])]
+        lrs = ", ".join(f"{a} {cfg['lr'][a]:g}" for a in arms)
         lines += ["## 2. Data efficiency", "",
-                  f"Each run: {cfg['steps']} steps, batch {cfg['batch_size']}, lr {cfg['lr']}, same "
-                  f"augmentation; only the initial weights differ. Seeds: {list(cfg['seeds'])}. "
+                  f"Each run: {cfg['steps']} steps, batch {cfg['batch_size']}, cosine schedule, same "
+                  f"augmentation. Learning rates (chosen on a validation split): {lrs}. "
+                  f"Seeds: {list(cfg['seeds'])}. "
                   f"Zero-label point (synthetic model, no fine-tuning): "
                   f"mAP@0.5 = {de['synthetic_only']['map50']:.3f}.", "",
                   "![data efficiency](data_efficiency.png)", "",
-                  "| Labelled target images | From scratch | Synthetic pretrain + fine-tune | Δ |",
-                  "|---|---|---|---|"]
-        sc = {r["fraction"]: r for r in de["summary"] if r["arm"] == "scratch"}
-        sp = {r["fraction"]: r for r in de["summary"] if r["arm"] == "synthetic_pretrain"}
-        for f in sorted(sc):
-            a, b = sc[f], sp[f]
-            lines.append(f"| {a['n_images']} ({f:.0%}) | {a['map50_mean']:.3f} ± {a['map50_std']:.3f} | "
-                         f"{b['map50_mean']:.3f} ± {b['map50_std']:.3f} | "
-                         f"{b['map50_mean'] - a['map50_mean']:+.3f} |")
-        full = sc[max(sc)]["map50_mean"]
-        match = [f for f in sorted(sp) if sp[f]["map50_mean"] >= full]
+                  "| Labelled target images | " + " | ".join(ARM_LABEL[a] for a in arms) + " |",
+                  "|---|" + "---|" * len(arms)]
+        by = {(r["arm"], r["fraction"]): r for r in de["summary"]}
+        fracs = sorted({r["fraction"] for r in de["summary"]})
+        for f in fracs:
+            n = by[(arms[0], f)]["n_images"]
+            cells = [f"{by[(a, f)]['map50_mean']:.3f} ± {by[(a, f)]['map50_std']:.3f}" for a in arms]
+            lines.append(f"| {n} ({f:.0%}) | " + " | ".join(cells) + " |")
         lines.append("")
-        if match:
-            f = match[0]
-            lines.append(f"Smallest labelled set where the pretrained model matches or beats the "
-                         f"from-scratch model trained on all {sc[max(sc)]['n_images']} labelled images "
-                         f"(mean over seeds): **{sp[f]['n_images']} images ({f:.0%})**.")
-        else:
-            lines.append("The pretrained model does not reach the from-scratch 100% mAP at any smaller fraction.")
+        full = by[("scratch", max(fracs))]
+        for a in arms[1:]:
+            match = [f for f in fracs if by[(a, f)]["map50_mean"] >= full["map50_mean"]]
+            if match:
+                lines.append(f"* **{ARM_LABEL[a]}** matches the from-scratch model trained on all "
+                             f"{full['n_images']} labelled images (mean mAP@0.5 {full['map50_mean']:.3f}) with "
+                             f"**{by[(a, match[0])]['n_images']} labelled images ({match[0]:.0%})**.")
+            else:
+                lines.append(f"* **{ARM_LABEL[a]}** does not reach the from-scratch 100% result at any "
+                             "smaller labelled fraction.")
         lines.append("")
 
     # quantisation / latency -----------------------------------------------------

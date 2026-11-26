@@ -5,22 +5,33 @@ PY      ?= python
 RUN     := PYTHONUNBUFFERED=1 PYTHONPATH=src $(PY) -m orbitlite
 JOBS    ?= 3
 
-.PHONY: all data pretrain experiment export quantize bench report test lint quick clean
+.PHONY: all data pretrain oracle pilot experiment export quantize bench report test lint quick clean
 
-all: data pretrain experiment export quantize bench report
+all: data pretrain oracle experiment export quantize bench report
 
 data:
 	$(RUN) generate --profile full --out-dir data
 
 pretrain:
-	$(RUN) train --train data/source_train.npz --out runs/pretrain.pt --steps 6000 \
+	$(RUN) train --train data/source_train.npz --out runs/pretrain.pt --steps 10000 \
 		--eval data/source_test.npz data/target_test.npz
+
+# reference upper bound: the same model trained on 20k *labelled target* images
+oracle:
+	$(RUN) generate --domain target --n 20000 --seed 99 --out data/target_big.npz
+	$(RUN) train --train data/target_big.npz --out runs/oracle.pt --steps 10000 --eval data/target_test.npz
+
+# learning-rate selection on a validation split of the target pool (never the test set)
+pilot:
+	$(RUN) experiment --holdout 500 --fractions 0.05 1.0 --seeds 0 --jobs $(JOBS) \
+		--lr-grid scratch=1e-3,2e-3,4e-3 synthetic_finetune=2.5e-4,5e-4,1e-3,2e-3 \
+		synthetic_mixed=2.5e-4,5e-4,1e-3,2e-3 --out results/pilot.json
 
 experiment:
 	$(RUN) experiment --jobs $(JOBS)
 
 export:
-	$(RUN) export --ckpt runs/finetune/synthetic_pretrain_f1_s0.pt --out runs/onnx/fp32.onnx
+	$(RUN) export --ckpt runs/finetune/synthetic_mixed_f1_s0.pt --out runs/onnx/fp32.onnx
 
 quantize:
 	$(RUN) quantize --onnx runs/onnx/fp32.onnx --calib data/target_pool.npz --study
@@ -43,11 +54,12 @@ quick:
 		--eval quick/data/source_test.npz quick/data/target_test.npz
 	$(RUN) experiment --pool quick/data/target_pool.npz --test quick/data/target_test.npz \
 		--pretrained quick/runs/pretrain.pt --out quick/results/data_efficiency.json \
-		--save-dir quick/runs/finetune --fractions 0.1 1.0 --seeds 0 --steps 100 --jobs 2
-	$(RUN) export --ckpt quick/runs/finetune/synthetic_pretrain_f1_s0.pt --out quick/runs/onnx/fp32.onnx
+		--synthetic quick/data/source_train.npz --save-dir quick/runs/finetune --fractions 0.1 1.0 \
+		--seeds 0 --steps 100 --jobs 2
+	$(RUN) export --ckpt quick/runs/finetune/synthetic_mixed_f1_s0.pt --out quick/runs/onnx/fp32.onnx
 	$(RUN) quantize --onnx quick/runs/onnx/fp32.onnx --calib quick/data/target_pool.npz \
 		--out-dir quick/runs/onnx --n-calib 32
-	$(RUN) bench --models quick/runs/onnx --test quick/data/target_test.npz --iters 50 \
+	$(RUN) bench --models quick/runs/onnx --test quick/data/target_test.npz --iters 60 --rounds 2 \
 		--out quick/results/bench.json
 	$(RUN) report --results quick/results --data-dir quick/data --runs quick/runs
 

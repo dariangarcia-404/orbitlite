@@ -19,13 +19,13 @@ def test_deterministic(domain):
 def test_boxes_match_rendered_objects(domain):
     cfg = get_domain(domain)
     n_checked = 0
-    for i in range(40):
+    for i in range(60):
         sc = render_index(cfg, 5, i, debug=True)
         size = cfg.image_size
         assert sc.image.shape == (size, size) and sc.image.dtype == np.uint8
         assert len(sc.boxes) == len(sc.labels) == len(sc.masks)
         covered = np.zeros((size, size), bool)
-        for box, label, mask in zip(sc.boxes, sc.labels, sc.masks):
+        for box, label, mask, alpha in zip(sc.boxes, sc.labels, sc.masks, sc.alphas):
             assert 0 <= label < NUM_CLASSES
             # the label box is exactly the tight box of the object's coverage mask
             assert np.array_equal(box, box_from_alpha(mask))
@@ -42,7 +42,8 @@ def test_boxes_match_rendered_objects(domain):
             # the object actually changed the image inside its box
             diff = np.abs(sc.radiance - sc.background)[m]
             assert diff.mean() > 0.02
-            covered |= mask > 0
+            assert np.all(mask <= alpha)  # visible part is a subset of the object
+            covered |= alpha > 0
             n_checked += 1
         # outside all objects the pre-sensor image is exactly the background
         assert np.array_equal(sc.radiance[~covered], sc.background[~covered])

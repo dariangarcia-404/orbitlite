@@ -47,13 +47,14 @@ class DomainConfig:
     name: str = "source"
     image_size: int = 128
     # scene content
-    n_objects_p: tuple[float, ...] = (0.04, 0.42, 0.32, 0.16, 0.06)  # P(0..4 objects)
+    n_objects_p: tuple[float, ...] = (0.03, 0.37, 0.32, 0.18, 0.10)  # P(0..4 objects attempted)
     class_p: tuple[float, float, float] = (0.45, 0.30, 0.25)
     size_range: tuple[float, float] = (8.0, 48.0)  # extent of sats / rocket bodies, px
-    debris_size_range: tuple[float, float] = (4.0, 18.0)
+    debris_size_range: tuple[float, float] = (6.0, 18.0)
     max_overlap_iou: float = 0.2
     min_visible_fraction: float = 0.4
-    min_contrast: float = 0.06  # objects fainter than this vs. background are not drawn
+    min_snr: float = 6.0  # mean predicted SNR over an object's visible pixels to label it
+    pixel_snr: float = 3.0  # predicted SNR for a pixel to count towards the box
     # backgrounds
     background_p: tuple[float, float, float] = (0.5, 0.3, 0.2)  # space, limb, earth
     star_count: tuple[int, int] = (0, 250)
@@ -98,12 +99,12 @@ SOURCE = DomainConfig(name="source")
 TARGET = replace(
     SOURCE,
     name="target",
-    n_objects_p=(0.06, 0.40, 0.30, 0.16, 0.08),
+    n_objects_p=(0.03, 0.27, 0.30, 0.24, 0.16),
     class_p=(0.35, 0.40, 0.25),
     size_range=(7.0, 40.0),
-    debris_size_range=(4.0, 14.0),
+    debris_size_range=(6.0, 15.0),
     background_p=(0.35, 0.40, 0.25),
-    star_count=(20, 300),
+    star_count=(20, 250),
     earth_albedo=(0.25, 0.75),
     earth_octaves=6,
     earth_base_cells=(5, 10),
@@ -121,8 +122,8 @@ TARGET = replace(
     stray_light_p=0.35,
     vignetting=(0.1, 0.35),
     exposure=(0.5, 1.3),
-    full_well=(300.0, 2000.0),
-    read_noise=(0.006, 0.02),
+    full_well=(400.0, 2500.0),
+    read_noise=(0.005, 0.015),
     column_fpn=(0.003, 0.012),
     hot_pixels=(5, 40),
     black_level=(0.002, 0.012),
@@ -501,13 +502,44 @@ def render_background(
 # --------------------------------------------------------------------------- #
 
 
-def apply_sensor(rng: np.random.Generator, img: np.ndarray, cfg: DomainConfig) -> np.ndarray:
-    size = img.shape[0]
+@dataclass
+class Sensor:
+    """One draw of the optics / sensor parameters for a frame.
+
+    Split from :func:`apply_sensor` so the renderer can predict, before noise is
+    added, how detectable each object will be (see :func:`Sensor.snr`).
+    """
+
+    kernel: np.ndarray  # PSF (incl. motion smear)
+    gain: np.ndarray  # (H, W) exposure x vignetting
+    stray: np.ndarray  # (H, W) additive stray light (radiance units, pre-PSF)
+    full_well: float
+    read_noise: float
+    column_fpn: float
+    black_level: float
+    gamma: float
+
+    def linear(self, radiance: np.ndarray) -> np.ndarray:
+        """Noise-free linear response (PSF, vignetting, exposure)."""
+        return fft_convolve(radiance, self.kernel) * self.gain
+
+    def snr(self, delta: np.ndarray, background: np.ndarray) -> np.ndarray:
+        """Per-pixel SNR of an additive radiance change `delta` over `background`."""
+        signal = np.abs(self.linear(delta))
+        level = np.clip(self.linear(background + self.stray), 0, None)
+        sigma = np.sqrt(level / self.full_well + self.read_noise**2 + self.column_fpn**2)
+        return signal / sigma
+
+
+def sample_sensor(rng: np.random.Generator, cfg: DomainConfig) -> Sensor:
+    size = cfg.image_size
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) + 0.5
+    stray = np.zeros((size, size), np.float32)
     if rng.random() < cfg.stray_light_p:
         a = rng.uniform(0, 2 * np.pi)
         sx, sy = size / 2 + size * math.cos(a), size / 2 + size * math.sin(a)
-        img = img + rng.uniform(0.05, 0.35) * np.exp(-np.hypot(xx - sx, yy - sy) / (size * rng.uniform(0.3, 0.8)))
+        stray = (rng.uniform(0.05, 0.35)
+                 * np.exp(-np.hypot(xx - sx, yy - sy) / (size * rng.uniform(0.3, 0.8)))).astype(np.float32)
     sigma = _u(rng, cfg.psf_sigma)
     if rng.random() < cfg.psf_ring_p:
         k = ring_psf(sigma, rng.uniform(2.0, 3.5), rng.uniform(0.15, 0.35))
@@ -517,23 +549,28 @@ def apply_sensor(rng: np.random.Generator, img: np.ndarray, cfg: DomainConfig) -
         k = fft_convolve(np.pad(k, 8), motion_kernel(_u(rng, cfg.motion_len), rng.uniform(0, np.pi)))
         k = np.clip(k, 0, None)
         k /= k.sum()
-    img = fft_convolve(img, k)
+    gain = np.full((size, size), _u(rng, cfg.exposure), np.float32)
     v = _u(rng, cfg.vignetting)
     if v > 0:
-        r2 = ((xx - size / 2) ** 2 + (yy - size / 2) ** 2) / (size**2 / 2)
-        img = img * (1 - v * r2)
-    img = np.clip(img * _u(rng, cfg.exposure), 0, None)
-    fw = _logu(rng, cfg.full_well)
+        gain *= 1 - v * ((xx - size / 2) ** 2 + (yy - size / 2) ** 2) / (size**2 / 2)
+    return Sensor(kernel=k.astype(np.float32), gain=gain, stray=stray, full_well=_logu(rng, cfg.full_well),
+                  read_noise=_u(rng, cfg.read_noise), column_fpn=_u(rng, cfg.column_fpn),
+                  black_level=_u(rng, cfg.black_level), gamma=_u(rng, cfg.gamma))
+
+
+def apply_sensor(rng: np.random.Generator, img: np.ndarray, cfg: DomainConfig, sensor: Sensor) -> np.ndarray:
+    size = img.shape[0]
+    img = np.clip(sensor.linear(img + sensor.stray), 0, None)
+    fw = sensor.full_well
     img = rng.poisson(img * fw).astype(np.float32) / fw
-    img += rng.normal(0, _u(rng, cfg.read_noise), img.shape).astype(np.float32)
-    fpn = _u(rng, cfg.column_fpn)
-    if fpn > 0:
-        img += rng.normal(0, fpn, (1, size)).astype(np.float32)
+    img += rng.normal(0, sensor.read_noise, img.shape).astype(np.float32)
+    if sensor.column_fpn > 0:
+        img += rng.normal(0, sensor.column_fpn, (1, size)).astype(np.float32)
     nh = int(rng.integers(cfg.hot_pixels[0], cfg.hot_pixels[1] + 1))
     if nh:
         img[rng.integers(0, size, nh), rng.integers(0, size, nh)] += rng.uniform(0.3, 1.0, nh)
-    img = np.clip(img + _u(rng, cfg.black_level), 0, 1)
-    img = img ** (1.0 / _u(rng, cfg.gamma))
+    img = np.clip(img + sensor.black_level, 0, 1)
+    img = img ** (1.0 / sensor.gamma)
     out = np.round(img * 255).astype(np.uint8)
     if rng.random() < cfg.jpeg_p:
         buf = io.BytesIO()
@@ -553,7 +590,8 @@ class Scene:
     image: np.ndarray  # (H, W) uint8
     boxes: np.ndarray  # (N, 4) float32, xyxy
     labels: np.ndarray  # (N,) int64
-    masks: list[np.ndarray] | None = None  # full-frame coverage per object (debug/tests)
+    masks: list[np.ndarray] | None = None  # visible coverage per object; defines the box
+    alphas: list[np.ndarray] | None = None  # full geometric coverage per object
     radiance: np.ndarray | None = None  # pre-sensor linear image (debug/tests)
     background: np.ndarray | None = None  # pre-sensor background (debug/tests)
     meta: dict = field(default_factory=dict)
@@ -583,12 +621,14 @@ def render_scene(rng: np.random.Generator, cfg: DomainConfig, debug: bool = Fals
     ambient = _u(rng, cfg.ambient)
     irradiance = _u(rng, cfg.sun_irradiance)
     bg, bg_kind = render_background(rng, cfg, sun)
+    sensor = sample_sensor(rng, cfg)
     img = bg.copy()
 
     n_obj = int(rng.choice(len(cfg.n_objects_p), p=cfg.n_objects_p))
     boxes: list[np.ndarray] = []
     labels: list[int] = []
     masks: list[np.ndarray] = []
+    alphas: list[np.ndarray] = []
     for _ in range(n_obj):
         cls = int(rng.choice(len(CLASSES), p=cfg.class_p))
         s = _logu(rng, cfg.debris_size_range if cls == 1 else cfg.size_range)
@@ -624,24 +664,34 @@ def render_scene(rng: np.random.Generator, cfg: DomainConfig, debug: bool = Fals
         pm = np.zeros((size, size), np.float32)
         pm[y0:y1, x0:x1] = obj.premult[y0 - oy : y1 - oy, x0 - ox : x1 - ox]
         pm *= irradiance
-        # an annotator would not label an object that is invisible against its
-        # background (e.g. a dark, unlit side against the Earth), so don't draw one
-        cov = full > BOX_ALPHA_THRESHOLD
-        contrast = float(np.abs(pm[cov] / full[cov] - img[cov]).mean())
-        if contrast < cfg.min_contrast + 0.15 * float(img[cov].mean()):
+        # Labelling rule: an annotator labels what is visible in the final frame.
+        # Predict the per-pixel SNR of this object's contribution after optics and
+        # noise; drop objects that would be invisible and fit the box to the
+        # pixels that stand out (a dark solar array against black sky does not
+        # extend the box).
+        cov = full >= BOX_ALPHA_THRESHOLD
+        snr = sensor.snr(pm - full * img, img)
+        vis = cov & (snr >= cfg.pixel_snr)
+        if vis.sum() < 3 or float(snr[vis].mean()) < cfg.min_snr:
+            continue
+        visible = full * vis
+        vbox = box_from_alpha(visible)
+        if vbox is None or vbox[2] - vbox[0] < 2 or vbox[3] - vbox[1] < 2:
             continue
         img = img * (1 - full) + pm
-        boxes.append(box)
+        boxes.append(vbox)
         labels.append(cls)
-        masks.append(full)
+        masks.append(visible)
+        alphas.append(full)
 
     radiance = img.copy() if debug else None
-    out = apply_sensor(rng, img, cfg)
+    out = apply_sensor(rng, img, cfg, sensor)
     return Scene(
         image=out,
         boxes=np.array(boxes, np.float32).reshape(-1, 4),
         labels=np.array(labels, np.int64),
         masks=masks if debug else None,
+        alphas=alphas if debug else None,
         radiance=radiance,
         background=bg if debug else None,
         meta={"background": bg_kind},
