@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+# generated datasets, checkpoints and ONNX models (reproducible with `make all`)
+data/
+runs/
+*.onnx
+*.plan
+.DS_Store
+quick/
