@@ -104,9 +104,11 @@ def _run_one(args: tuple[dict, str, float, int, float]) -> dict:
     }
 
 
-def run(cfg: ExperimentConfig, log=print, lr_grid: dict | None = None) -> dict:
+def run(cfg: ExperimentConfig, log=print, lr_grid: dict | None = None, append: bool = False) -> dict:
     """Run the sweep. With `lr_grid` ({arm: [lr, ...]}) every listed lr is run
-    (pilot mode); otherwise each arm uses cfg.lr[arm]."""
+    (pilot mode); otherwise each arm uses cfg.lr[arm]. With `append`, runs
+    already in `cfg.out` are kept (a re-run of the same arm/lr/fraction/seed
+    replaces the old one), so a pilot grid can be extended without re-running it."""
     from .data import load
     from .train import evaluate_model, load_checkpoint
 
@@ -125,12 +127,36 @@ def run(cfg: ExperimentConfig, log=print, lr_grid: dict | None = None) -> dict:
                 f"n={r['n_images']:<5d} seed={r['seed']}  mAP50={r['map50']:.3f}  "
                 f"({r['train_time_s']:.0f}s, total {time.time() - t0:.0f}s)"
             )
-    out = {"config": asdict(cfg), "runs": results, "summary": summarize(results), "total_time_s": time.time() - t0}
+    total = time.time() - t0
+    if append and Path(cfg.out).exists():
+        results = merge_runs(json.loads(Path(cfg.out).read_text())["runs"], results)
+    out = {"config": asdict(cfg), "runs": results, "summary": summarize(results), "total_time_s": total}
     if not cfg.holdout:
         # zero-label reference point: the synthetic model applied directly
         out["synthetic_only"] = evaluate_model(load_checkpoint(cfg.pretrained), load(cfg.test), cfg.device)
     Path(cfg.out).parent.mkdir(parents=True, exist_ok=True)
     Path(cfg.out).write_text(json.dumps(out, indent=2))
+    return out
+
+
+def merge_runs(old: list[dict], new: list[dict]) -> list[dict]:
+    """Union of two run lists; a run in `new` replaces one in `old` with the same
+    arm, lr, fraction and seed."""
+    key = lambda r: (r["arm"], r["lr"], r["fraction"], r["seed"])  # noqa: E731
+    fresh = {key(r) for r in new}
+    return [r for r in old if key(r) not in fresh] + list(new)
+
+
+def lr_at_edge(pilot_path: str | Path) -> dict[str, float]:
+    """Arms whose selected learning rate is the smallest or largest value tried,
+    i.e. the optimum may lie outside the searched grid. {arm: selected lr}."""
+    rows = json.loads(Path(pilot_path).read_text())["summary"]
+    best = select_lr(pilot_path)
+    out = {}
+    for arm, lr in best.items():
+        grid = sorted({r["lr"] for r in rows if r["arm"] == arm})
+        if len(grid) < 3 or lr in (grid[0], grid[-1]):
+            out[arm] = lr
     return out
 
 

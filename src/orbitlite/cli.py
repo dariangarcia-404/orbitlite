@@ -85,12 +85,14 @@ def _parse_lr(items: list[str] | None, many: bool) -> dict:
 
 
 def cmd_experiment(a: argparse.Namespace) -> None:
-    from .experiment import DEFAULT_LR, ExperimentConfig, run, select_lr
+    from .experiment import DEFAULT_LR, ExperimentConfig, lr_at_edge, run, select_lr
 
     lr = dict(DEFAULT_LR)
     if a.pilot and Path(a.pilot).exists() and not a.lr_grid:
         lr.update(select_lr(a.pilot))
         print(f"learning rates selected on the validation split ({a.pilot}): {lr}")
+        for arm, v in lr_at_edge(a.pilot).items():
+            print(f"warning: {arm} lr={v:g} is at the edge of the pilot grid; extend the grid", file=sys.stderr)
     lr.update(_parse_lr(a.lr, False))
     cfg = ExperimentConfig(
         pool=a.pool,
@@ -108,7 +110,7 @@ def cmd_experiment(a: argparse.Namespace) -> None:
         device=a.device,
         save_dir=a.save_dir,
     )
-    out = run(cfg, lr_grid=_parse_lr(a.lr_grid, True) or None)
+    out = run(cfg, lr_grid=_parse_lr(a.lr_grid, True) or None, append=a.append)
     for row in out["summary"]:
         print(
             f"{row['arm']:18s} lr={row['lr']:<7g} frac={row['fraction']:<5g} n={row['n_images']:<5d} "
@@ -371,6 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="pick each arm's lr from this pilot run if it exists (overridden by --lr)",
     )
     e.add_argument("--lr-grid", nargs="*", help="pilot mode: arm=lr1,lr2 ... runs every value")
+    e.add_argument("--append", action="store_true", help="keep the runs already in --out and add these to them")
     e.add_argument(
         "--holdout", type=int, default=0, help="evaluate on the last N pool images (validation) instead of the test set"
     )

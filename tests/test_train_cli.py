@@ -44,3 +44,25 @@ def test_experiment_subsets_are_nested():
     small_set = {img.tobytes() for img in small.images}
     assert small_set <= {img.tobytes() for img in large.images}
     assert not small_set & {img.tobytes() for img in val.images}
+
+
+def test_lr_selection_edge_and_merge(tmp_path):
+    import json
+
+    from orbitlite.experiment import lr_at_edge, merge_runs, select_lr, summarize
+
+    def run(arm, lr, frac, m):
+        return {"arm": arm, "lr": lr, "fraction": frac, "seed": 0, "n_images": int(frac * 100), "map50": m}
+
+    old = [run("scratch", lr, f, lr * 10) for lr in (1e-3, 2e-3, 4e-3) for f in (0.1, 1.0)]
+    old += [run("synthetic_mixed", lr, f, m) for lr, m in ((1e-4, 0.5), (2e-4, 0.6), (4e-4, 0.4)) for f in (0.1, 1.0)]
+    path = tmp_path / "pilot.json"
+    path.write_text(json.dumps({"summary": summarize(old)}))
+    assert select_lr(path) == {"scratch": 4e-3, "synthetic_mixed": 2e-4}
+    assert lr_at_edge(path) == {"scratch": 4e-3}  # best scratch lr is the largest tried
+
+    new = [run("scratch", 8e-3, f, 0.01) for f in (0.1, 1.0)] + [run("scratch", 1e-3, 1.0, 0.0)]
+    merged = merge_runs(old, new)
+    assert len(merged) == len(old) + 2  # the 1e-3 rerun replaces its old entry
+    path.write_text(json.dumps({"summary": summarize(merged)}))
+    assert select_lr(path)["scratch"] == 4e-3 and lr_at_edge(path) == {}

@@ -459,24 +459,37 @@ def build_report(results: Path, data_dir: Path, runs: Path) -> Path:
 
     pilot = _load(results / "pilot.json")
     if pilot:
+        from .experiment import lr_at_edge, select_lr
+
+        chosen = select_lr(results / "pilot.json")
+        edge = lr_at_edge(results / "pilot.json")
+        where = (
+            "For every arm the selected value is interior to its grid (it has a worse neighbour on both sides)."
+            if not edge
+            else "At the edge of the searched grid (the optimum may lie outside it): "
+            + ", ".join(f"{a} {v:g}" for a, v in edge.items())
+            + "."
+        )
+        sizes = sorted({r["n_images"] for r in pilot["summary"]})
         lines += [
             "## Appendix: learning-rate selection",
             "",
             f"Validation split: the last {pilot['config']['holdout']} images of the target pool (fixed "
             "permutation); training subsets are drawn from the rest. One seed. The learning rate with the "
-            "best mean validation mAP@0.5 over both sizes was used for the data-efficiency runs.",
+            "best mean validation mAP@0.5 over both sizes (bold) was used for the data-efficiency runs. "
+            + where,
             "",
-            "| Arm | lr | "
-            + " | ".join(f"val mAP@0.5, n={n}" for n in sorted({r["n_images"] for r in pilot["summary"]}))
-            + " |",
-            "|---|---|---|---|",
+            "| Arm | lr | " + " | ".join(f"val mAP@0.5, n={n}" for n in sizes) + " | mean |",
+            "|---|---|" + "---|" * (len(sizes) + 1),
         ]
         rows: dict = {}
         for r in pilot["summary"]:
             rows.setdefault((r["arm"], r["lr"]), {})[r["n_images"]] = r["map50_mean"]
         for arm, lr in sorted(rows, key=lambda k: (ARMS.index(k[0]), k[1])):
             vals = rows[(arm, lr)]
-            lines.append(f"| {arm} | {lr:g} | " + " | ".join(f"{vals[n]:.3f}" for n in sorted(vals)) + " |")
+            cells = [f"{vals[n]:.3f}" for n in sorted(vals)] + [f"{np.mean(list(vals.values())):.3f}"]
+            lr_s = f"**{lr:g}**" if chosen.get(arm) == lr else f"{lr:g}"
+            lines.append(f"| {arm} | {lr_s} | " + " | ".join(cells) + " |")
         lines.append("")
 
     # images -----------------------------------------------------------------------
