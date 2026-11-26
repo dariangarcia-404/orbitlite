@@ -1,5 +1,5 @@
 # Reproduces everything under results/ from scratch. No downloads.
-#   make all          full pipeline (~1 h on an Apple M5 Max, most of it the data-efficiency sweep)
+#   make all          full pipeline (~2.5 h on an Apple M5 Max, mostly the lr pilot and the data-efficiency sweep)
 #   make quick        tiny end-to-end smoke run (~2 min), writes to quick/ instead of results/
 PY      ?= python
 RUN     := PYTHONUNBUFFERED=1 PYTHONPATH=src $(PY) -m orbitlite

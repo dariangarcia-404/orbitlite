@@ -51,7 +51,7 @@ Python ≥ 3.10 with `torch`, `onnx`, `onnxruntime`, `numpy`, `pillow`,
 pip install -e ".[dev]"          # or: PYTHONPATH=src python -m orbitlite ...
 make test                        # unit tests
 make quick                       # end-to-end smoke run on tiny data (~2 min), writes quick/
-make all                         # full pipeline; reproduces results/ (~2 h here, see below)
+make all                         # full pipeline; reproduces results/ (~2.5 h here, see below)
 ```
 
 Individual stages:
@@ -84,38 +84,58 @@ training on the GPU via PyTorch MPS, inference on the CPU via onnxruntime
 | Training | Labelled target images | mAP@0.5 (mean ± std, 3 seeds) |
 |---|---|---|
 | Synthetic only, no target labels | 0 | 0.459 |
-| From scratch on target labels | 2,000 | 0.476 ± 0.004 |
+| From scratch on target labels | 2,000 | 0.474 ± 0.009 |
 | Synthetic pretrain, fine-tune on target + synthetic mix | **20** | **0.512 ± 0.010** |
-| Synthetic pretrain, fine-tune on target | 100 | 0.482 ± 0.018 |
-| Synthetic pretrain, fine-tune on target | 2,000 | 0.571 ± 0.002 |
+| Synthetic pretrain, fine-tune on target | 20 | 0.445 ± 0.040 |
+| Synthetic pretrain, fine-tune on target | 40 | 0.499 ± 0.024 |
+| Synthetic pretrain, fine-tune on target | 2,000 | 0.566 ± 0.001 |
 | Reference: from scratch on target labels | 20,000 | 0.578 (1 run) |
 
-* With synthetic pretraining, 20 labelled target images (1% of the pool) beat
-  a model trained from scratch on all 2,000. Fine-tuning on target images
-  alone needs 100 (5%) to match it.
+* With synthetic pretraining, 20 labelled target images (1%) beat a model
+  trained from scratch on all 2,000 (0.512 vs. 0.474). Fine-tuning on target
+  images alone needs 40 (2%) to match it.
+* This survived re-tuning. An earlier version of these results picked every
+  arm's learning rate at the edge of its search grid. Widening the grid
+  moved scratch from 1.6e-2 to 6.4e-2 and target-only fine-tuning from
+  6.25e-5 to 1.5625e-5, and the mixed arm kept 6.25e-5. The from-scratch
+  baseline barely moved (0.476 → 0.474 at 2,000 images). Target-only
+  fine-tuning improved a lot at small sizes (20 images: 0.356 → 0.445;
+  100: 0.482 → 0.546), so it now needs 40 images instead of 100 to match
+  the baseline.
 * The synthetic model with no target labels at all (0.459) is close to the
   2,000-image from-scratch model. It is 0.12 below a model trained on 20,000
   target labels, which is the measured domain gap. The same synthetic model
   scores 0.653 on synthetic test data; part of the difference is that the
   target domain is harder, not only different.
-* Plain fine-tuning on very few images makes the model worse than not
-  fine-tuning (0.356 with 20 images vs. 0.459 with none). Mixing synthetic
-  images into every fine-tuning batch prevents this and is the better choice
-  up to about 500 labels. With 1,000 or more, fine-tuning on target images
-  alone is slightly better (0.571 vs. 0.558 at 2,000).
-* Cost: `make all` took about two hours on this machine, most of it the
-  63-run sweep (67 min, three runs in parallel on one GPU) and the 34-run
-  learning-rate pilot. Synthetic pretraining took 5.4 min; rendering all
-  44,000 images (including the 20,000-image reference set) takes seconds.
+* Mixing synthetic images into every fine-tuning batch helps only with
+  very few labels (20 and 40 images: 0.512 and 0.525 vs. 0.445 and 0.499).
+  From 100 images up, fine-tuning on target images alone is as good or
+  better (0.546 vs. 0.541 at 100, 0.566 vs. 0.558 at 2,000). Before
+  re-tuning, the mixed arm looked better up to 500 labels. Most of that
+  advantage came from the target-only arm's learning rate being too high.
+  With 20 images, target-only fine-tuning still ends slightly below no
+  fine-tuning (0.445 ± 0.040 vs. 0.459). Its selected rate is so low that
+  the model moves little from the synthetic weights.
+* Cost: `make all` should take about two and a half hours on this machine
+  (estimated from the stage timings; not timed end to end since the pilot
+  grew). Most of it is the 63-run sweep (about 67 min, three runs in parallel
+  on one GPU) and the 52-run learning-rate pilot (about an hour). Synthetic pretraining
+  took 5.4 min; rendering all 44,000 images (including the 20,000-image
+  reference set) takes seconds.
 * Protocol: same steps (3,000), batch size, schedule and augmentation for
-  every run; nested labelled subsets per seed; per-arm learning rates chosen
-  on a validation split carved from the target pool, never the test set.
+  every run; nested labelled subsets per seed; one learning rate per arm,
+  chosen on a validation split carved from the target pool, never the test
+  set. Each selected rate is interior to its grid (a worse value on both
+  sides; appendix of [`results/report.md`](results/report.md)).
 
 ### Export, quantization and latency
 
 Deployed model: synthetic pretrain + fine-tune on all 2,000 target images
-(seed 0). Batch 1, input 1×1×128×128, 1,500 timed runs per setting in three
-interleaved rounds. "1T"/"4T" = onnxruntime limited to 1 or 4 intra-op threads.
+(seed 0). These measurements use the checkpoint from before the
+learning-rate re-tuning (lr 6.25e-5, test mAP 0.568). They were not repeated
+for the re-tuned checkpoint (lr 1.5625e-5, test mAP 0.566), which
+`make all` now exports; the two differ by 0.002 test mAP. Batch 1, input
+1×1×128×128, 1,500 timed runs per setting in three interleaved rounds. "1T"/"4T" = onnxruntime limited to 1 or 4 intra-op threads.
 
 ![quantization](results/quantization.png)
 
@@ -286,12 +306,17 @@ when `tensorrt` is not importable.
   several rounds and record the load average before and after (see
   `results/bench.json`), but other processes were running.
 * **Small scale.** 128×128 inputs, three classes, one architecture, three
-  seeds per point, one test set. The learning rates were selected on a
-  validation split, and for all three arms the selected value sits at the edge
-  of the searched grid (scratch prefers high rates, fine-tuning very low ones;
-  see the appendix of `results/report.md`). A wider search could move the
-  absolute numbers, but from-scratch training was below both pretrained arms
-  at every rate tried, at both pilot sizes.
+  seeds per point, one test set. Learning rates were selected on a
+  validation split with one seed, and each arm uses one rate for every
+  labelled-set size. The selected rates are interior to the searched grids,
+  but the curves are flat near the optimum. For scratch, 1.6e-2 to 6.4e-2
+  are within 0.004 validation mAP of each other. The two pilot sizes also
+  disagree. Both fine-tuning arms prefer lower rates on the small set and
+  higher ones on the full set, and scratch shows the reverse. A per-size
+  learning rate would probably help every arm somewhat. In
+  particular it might lift target-only fine-tuning at 20 images above the
+  no-fine-tuning point. From-scratch training was below both pretrained
+  arms at every rate tried, at both pilot sizes.
 
 ## Repository layout
 
